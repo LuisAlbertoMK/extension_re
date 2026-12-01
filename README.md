@@ -6,8 +6,19 @@ Chrome extension plus a Node test harness for resource collection in **Social Re
 > Personal-use tooling for a single game. Automating gameplay may violate that game's
 > Terms of Service; use it on your own account and at your own risk.
 
-Ramas y flujo de trabajo: [INSTRUCCIONES.md](INSTRUCCIONES.md). `main` lleva los
-recolectores de carne y madera; `pruebas` agrega el de recursos, todavía en prueba.
+Ramas y flujo de trabajo: [INSTRUCCIONES.md](INSTRUCCIONES.md). `main` lleva solo lo
+probado en el juego; `pruebas` es la rama de desarrollo e integración.
+
+### Branch model
+
+| Branch | Role | Rules |
+| --- | --- | --- |
+| `main` | production | Only releases that passed in-game testing. Never receives direct work. |
+| `pruebas` | dev / integration | Every change lands here first, with its tests and docs in the same commit. |
+
+- Short-lived feature branches may branch off `pruebas` and merge back into it; nothing merges into `main` without a green suite (`node tests/all.cjs`) and an in-game check.
+- A release is `pruebas` → `main` once it has been played, followed by a version bump and a tag.
+- Version history: `main` 2.14.0 = meat + wood; `pruebas` 2.16.0 = consolidated v17–v21 (meat + wood + resources + social).
 
 ## Modules
 
@@ -15,7 +26,8 @@ recolectores de carne y madera; `pruebas` agrega el de recursos, todavía en pru
 | --- | --- |
 | `meat` | Detects the white-box / red-centre meat icons on the canvas. Three out of four runs sweep the cursor over them with the button held (drag); the fourth clicks them one by one. |
 | `wood` | Detects trunks with green canopy above them and marks the tree nearest to the villager (the last tree it cut), so the walk is the shortest one. |
-| `res` | Detects white resource bubbles, classifies meat/wood/gold/stone, then clicks them one at a time: every click opens the 2x2 gather-time dialog for that building and the configured option is picked before the next bubble. |
+| `res` | Detects white resource bubbles, classifies meat/wood/gold/stone, then clicks them one at a time: every click opens the 2x2 gather-time dialog for that building and the configured option is picked before the next bubble. Meat bubbles are left to the meat module. |
+| `social` | Accepts the level-up dialogs and helps other players; pauses the collectors through the HUD gate while it works. |
 | HUD | In-page panel (Shadow DOM) with a calibration overlay. `Ctrl+Shift+Y` toggles it, which is the only control surface in fullscreen. |
 
 ## Install
