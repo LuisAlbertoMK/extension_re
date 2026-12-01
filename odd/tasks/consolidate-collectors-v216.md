@@ -38,6 +38,7 @@ Test runner: `node tests/all.cjs` (29 files). Golden: `node tests/run.cjs --upda
 - T10 — Autostart queue `res -> meat -> social`. [done a6a4eaa]
 - T11 — Calibration to the measured card: resources default profile 36–58 (real 45x47), extra 59–86 and 82–114 profiles; meat red threshold and min box scale with the blob (46→300 unchanged, 30→~140). [done 5b55798]
 - T12 — Auto-frame on start: one capture, spiral of human-speed drags (right/up first) until `frameTarget` bubbles, then center. Dialog/stop/no-drag abort it. [done 71d90b8]
+- T13 — Wood click bursts: up to 3 trees per cycle (nearest first, never two clicks on the same sprite), queue cap 9, and the "villager is not cutting" window grows one cut time per queued tree. [done]
 
 ## Log
 

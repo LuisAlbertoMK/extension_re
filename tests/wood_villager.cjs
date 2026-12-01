@@ -59,6 +59,9 @@ const T = shim.load('wood.js',
 Object.assign(T.CFG, {
   intMin: 20, intMax: 20, maxQueue: 99, jitter: 0,
   autoPan: false, noCutWindowMs: 400,
+  // The alarm window grows by one cut time per queued tree, so the fixture's cut time
+  // must be tiny too or a 3-click burst would look like a dead villager.
+  cutTime: 20,
 });
 
 const wait = (ms) => new Promise(r => setTimeout(r, ms));

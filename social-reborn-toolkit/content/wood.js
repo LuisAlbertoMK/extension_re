@@ -8,7 +8,11 @@
     intMin: 1600, intMax: 2400,   // ms between marks
     cutTime: 7000,                // ms to cut one tree
     noCutWindowMs: 45000,         // no clicked tree has fallen for this long = villager is dead/busy
-    maxQueue: 5,                  // queue cap (do not mark when full)
+    maxQueue: 9,                  // queue cap (do not mark when full)
+    // Click bursts: when the scan sees several trees, several orders are given back to
+    // back instead of one per cycle, so the queue refills before the villagers go idle.
+    batchSize: 3,                 // trees clicked per cycle (0 = one at a time)
+    minClickGapPx: 18,            // never click two points closer than this in one burst
     rMin: 150, rGap: 40, gbGap: 15, // trunk color: R>=rMin, R-G>=rGap, G-B>=gbGap
     minTrunk: 3, maxTrunk: 300,    // trunk size (screenshot px)
     foreignMax: 0.15, canopyMin: 0.5, // isolation: max % non-green around / min % green canopy above
@@ -222,6 +226,35 @@
   // The villager stands where it last cut, so the trunk nearest to that point is the
   // shortest walk. Distance to the previous click is the stand-in for distance to the
   // villager: it is the same spot, and no sprite match is needed for it.
+  // A burst of up to n trees, nearest to the villager first and spread apart so two clicks
+  // never land on the same sprite. Without a villager position yet the burst is random,
+  // same as pick().
+  function pickMany(trees, n) {
+    const now = Date.now(); recent = recent.filter(p => now - p.t < 25000);
+    const cand = trees.filter(t => !recent.some(p => Math.hypot(p.x - t.x, p.y - t.y) < 10));
+    const out = [];
+    if (!cand.length || n <= 0) return out;
+    if (!last) {
+      const pool = cand.slice();
+      while (pool.length && out.length < n) {
+        const t = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+        if (out.some(o => Math.hypot(o.x - t.x, o.y - t.y) < CFG.minClickGapPx)) continue;
+        out.push(t);
+      }
+      return out;
+    }
+    const ref = last;
+    const dist = (t) => Math.hypot(t.x - ref.x, t.y - ref.y);
+    const sorted = cand.slice().sort((a, b) => dist(a) - dist(b));
+    for (const t of sorted) {
+      if (out.length >= n) break;
+      if (out.some(o => Math.hypot(o.x - t.x, o.y - t.y) < CFG.minClickGapPx)) continue;
+      out.push(t);
+    }
+    return out;
+  }
+
+  // One tree, the same choice pickMany makes for a single order.
   function pick(trees) {
     const now = Date.now(); recent = recent.filter(p => now - p.t < 25000);
     const c = trees.filter(t => !recent.some(p => Math.hypot(p.x - t.x, p.y - t.y) < 10));
@@ -327,32 +360,44 @@
         const now = Date.now();
         settleCuts(trees, now);
         const since = Math.max(lastFall, pendingCut.length ? pendingCut[0].at : 0);
-        if (pendingCut.length && since && now - since > CFG.noCutWindowMs) {
+        // A backlog legitimately delays the oldest order by one cut time per queued tree,
+        // so the alarm window grows with the queue instead of firing on a healthy villager.
+        const noCutWindow = CFG.noCutWindowMs + pendingCut.length * CFG.cutTime;
+        if (pendingCut.length && since && now - since > noCutWindow) {
           stop('villager is not cutting (dead or busy)');
           return;
         }
-        if (pendingCut.length && since && now - since > CFG.noCutWindowMs / 2) {
+        if (pendingCut.length && since && now - since > noCutWindow / 2) {
           status = `no tree cut for ${Math.round((now - since) / 1000)}s`;
         }
 
-        const t = pick(trees);
-        if (!t) {
+        // Free queue slots cap the burst: never click past maxQueue.
+        const free = Math.max(0, CFG.maxQueue - queueSize());
+        const want = Math.min(CFG.batchSize || 1, free);
+        const picks = want > 0 ? pickMany(trees, want) : [];
+        if (!picks.length) {
           // Never stop the session because the map looks empty: trees respawn, and a
           // self-stop leaves the module off until the user notices. The 20-30 min
           // session cap is the only automatic stop.
-          status = 'no trees';
+          status = free > 0 ? 'no trees' : 'queue full, waiting';
           // Everything visible is cut and the villager is idle: move to the next screen.
-          if (CFG.autoPan && queueSize() === 0 && pendingCut.length === 0) {
+          if (CFG.autoPan && free > 0 && queueSize() === 0 && pendingCut.length === 0) {
             status = 'panning';
             if (await panStep(nextAxis)) stats.pans++;
           }
         } else {
-          await sleep(gap(80, 300));
-          if (await clickAt(t.x, t.y)) {
-            stats.clicked++; regClick(); last = t; recent.push({ x: t.x, y: t.y, t: Date.now() });
-            pendingCut.push({ x: t.x, y: t.y, at: Date.now() });
-            status = 'cutting';
+          let clicked = 0;
+          for (const t of picks) {
+            if (!running || my !== loopToken) break;
+            await sleep(gap(80, 300));
+            if (await clickAt(t.x, t.y)) {
+              stats.clicked++; regClick(); last = t;
+              recent.push({ x: t.x, y: t.y, t: Date.now() });
+              pendingCut.push({ x: t.x, y: t.y, at: Date.now() });
+              clicked++;
+            }
           }
+          if (clicked) status = clicked > 1 ? `cutting (${clicked} at once)` : 'cutting';
         }
       }
     } catch (e) {
