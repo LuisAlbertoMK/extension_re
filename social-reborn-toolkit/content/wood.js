@@ -316,7 +316,7 @@
         w: 1
       });
     }
-    pan = { sig: lastSig, axis };
+    pan = { sig: lastSig, axis, before: lastTrees.length };
     const ok = await input.drag(pts, rand(CFG.panMinMs, CFG.panMaxMs));
     pendingCut = []; recent = []; last = null; lastFall = 0; lastFallAt = 0;
     await sleep(CFG.panSettleMs);
@@ -325,14 +325,20 @@
   }
 
   // After a pan, a near-identical frame means the map did not move = edge reached.
-  function resolvePan() {
+  // A frame with MORE trees than before means this direction is paying off, so it is kept
+  // instead of alternating blindly: the walk follows the trees towards the resource area.
+  function resolvePan(trees) {
     if (!pan) return;
     const moved = sigDiff(pan.sig, lastSig) > CFG.edgeDiff;
+    const gain = (trees ? trees.length : 0) - pan.before;
     const axis = pan.axis; pan = null;
-    if (axis === 'y') nextAxis = 'x';
-    if (moved) return;
-    if (axis === 'x') { panDirX = -panDirX; nextAxis = 'y'; }
-    else { panDirY = -panDirY; }
+    if (!moved) {
+      if (axis === 'x') { panDirX = -panDirX; nextAxis = 'y'; }
+      else { panDirY = -panDirY; nextAxis = 'x'; }
+      return;
+    }
+    if (gain > 0) return;                 // keep walking this way
+    nextAxis = axis === 'x' ? 'y' : 'x';  // nothing gained: try the other axis
   }
 
   async function tick(my) {
@@ -352,8 +358,9 @@
         const trees = await scan();
         errStreak = 0;
         stats.found = trees.length; stats.cycles++;
+        lastTrees = trees;
         emptyStreak = trees.length ? 0 : emptyStreak + 1;
-        resolvePan();
+        resolvePan(trees);
         if (liveOverlay && window.__SRToolkit?.hasOverlay('wood')) drawOverlay(trees);
         else liveOverlay = false;
 
