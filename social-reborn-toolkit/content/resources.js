@@ -401,15 +401,23 @@
     // guess is free. Only a dialog that survives it gets the X computed from the button
     // grid - clicking that coordinate blind could otherwise open another building.
     const ev = { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true };
-    try {
-      const target = document.activeElement || document.body || document;
-      target.dispatchEvent(new KeyboardEvent('keydown', ev));
-      target.dispatchEvent(new KeyboardEvent('keyup', ev));
-    } catch { /* no KeyboardEvent in this frame */ }
-    const close = dialog && dialog.close;
+    const pressEscape = () => {
+      try {
+        const target = document.activeElement || document.body || document;
+        target.dispatchEvent(new KeyboardEvent('keydown', ev));
+        target.dispatchEvent(new KeyboardEvent('keyup', ev));
+      } catch { /* no KeyboardEvent in this frame */ }
+    };
+    pressEscape();
     const input = window.__SRToolkit?.input;
+    const close = dialog && dialog.close;
     if (!close || !input) return;
-    const still = await waitForDialog(700, alive || (() => true));
+    let still = await waitForDialog(700, alive || (() => true));
+    if (!still) return;
+    // A second Escape before the blind click: the first one can be swallowed while the
+    // dialog is still animating in, and a stacked dialog is exactly what we are avoiding.
+    pressEscape();
+    still = await waitForDialog(500, alive || (() => true));
     if (!still) return;
     try { await input.click(Math.round(close.x), Math.round(close.y)); } catch { /* ignore */ }
   }
@@ -430,7 +438,11 @@
       // position from the first frame can miss. Let it settle and re-locate.
       await sleep(gap(60, 140));
       const settled = await scan();
-      const target = (settled.dialog && settled.dialog.target) || r.dialog.target;
+      // The dialog vanished while settling: clicking the stale coordinate would land on
+      // the map behind it and open ANOTHER dialog, which is how they stacked.
+      if (!settled || !settled.dialog) { carry = settled ? { r: settled, t: Date.now() } : null; return true; }
+      const target = settled.dialog.target || r.dialog.target;
+      if (!target) return false;
       await humanClick(target, alive);
       const end = Date.now() + 1800;
       while (alive() && Date.now() < end) {
@@ -476,6 +488,9 @@
     // shared dialog with the SECOND click, so this holds two buildings when pairing is
     // on, and exactly one when the dialog opens on the first click.
     let selected = [];
+    // A click whose dialog has not been seen yet. While it is recent, a new bubble is
+    // never clicked: a dialog that opens late would receive that click and stack.
+    let dialogSuspect = 0;
     const done = new Set();         // "x,y" -> this bubble already got its gather time
     const retried = new Set();      // "x,y" -> bubble already re-clicked once this cycle
     const tries = new Map();        // "x,y" -> clicks that never opened a dialog
@@ -505,6 +520,7 @@
       }
       if (r.dialog) {               // the dialog the click (or the pair) just opened
         status = 'assigning times';
+        dialogSuspect = 0;
         if (await chooseTime(alive, r)) {
           // One dialog can assign every building selected before it appeared.
           const n = Math.max(1, new Set(selected).size);
@@ -589,6 +605,13 @@
         continue;
       }
       empty = 0;
+      // A click whose dialog has not shown up yet may still open one: refreshing the scan
+      // here is what keeps the next click out of that dialog.
+      if (dialogSuspect && Date.now() - dialogSuspect < 3000 && alive()) {
+        const chk = await scan();
+        if (chk.dialog) { pre = { r: chk, t: Date.now() }; continue; }
+      }
+      dialogSuspect = 0;
       const it = pool[Math.floor(Math.random() * pool.length)];
       // The second click of a pair comes fast: a long pause there is what a human would
       // not do when picking two buildings in a row, and some UIs drop the selection.
@@ -596,6 +619,7 @@
       await sleep(beat);
       if (await humanClick(it, alive)) {
         stats[it.type]++; clicked++; selected.push(keyOf(it));
+        dialogSuspect = Date.now();
         window.__srCriticalUntil = Date.now() + 12000;   // a dialog is about to open: nobody may pause us now
         // The dialog opens within ~0.3-0.6 s of the click that completes the selection.
         // Scanning once and picking the next bubble before it is up lands that next click
