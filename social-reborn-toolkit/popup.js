@@ -358,7 +358,20 @@ refresh();
   const r = await send({ type: 'DARTS_INFO' });
   if (!r) { list.textContent = 'abrí el juego y recargá la pestaña'; return; }
   if (r.error) { list.textContent = r.error; return; }
-  list.innerHTML = r.picks.map((p) =>
-    `<div><b>${p.row},${p.col}</b> · ${p.item} · ${p.rarity}${p.done ? ' ✓' : ''}</div>`
-  ).join('') + `<div style="margin-top:4px;color:#8b8ba3">extra ${r.extraItem}${r.extraReady ? ' · listo' : ''}</div>`;
+  // The board is a 5x5 grid, so it is drawn as one: reading "3,2 · 1,4 · 2,4" off a list
+  // and then hunting row 3 col 2 on screen is exactly the step that gets mis-clicked.
+  const cells = new Map();
+  for (const p of r.picks) cells.set(`${p.row},${p.col}`, p);
+  const html = [];
+  for (let row = 1; row <= 5; row++) {
+    for (let col = 1; col <= 5; col++) {
+      const p = cells.get(`${row},${col}`);
+      const cls = p ? `dcell ${p.rarity}${p.done ? ' done' : ''}` : 'dcell';
+      const label = p ? (p.rarity === 'rare' ? '★' : p.rarity === 'uncommon' ? '◆' : '•') : '';
+      html.push(`<div class="${cls}" title="${p ? `${p.item} · ${p.rarity}` : 'no pick'}">${label}</div>`);
+    }
+  }
+  list.innerHTML = `<div class="dgrid">${html.join('')}</div>` +
+    `<div class="dlegend">★ raro · ◆ poco común · • común · verde = ya gastado<br>` +
+    `extra ${r.extraItem}${r.extraReady ? ' · listo para cobrar' : ''}</div>`;
 })();

@@ -30,6 +30,17 @@
   .hud:hover { background: #262638; color: #e8e8ef; }
   .opt { background: #12121a; color: #cfcfe0; border: 1px solid #2f2f42; border-radius: 6px; font: inherit; font-size: 11px; padding: 2px 4px; }
   .foot { font-size: 10px; color: #5a5a72; text-align: center; padding-top: 6px; }
+  /* Darts board: 5x5 balloons, the six to pick highlighted by rarity. */
+  .dgrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; margin-top: 6px; }
+  .dcell {
+    aspect-ratio: 1; border-radius: 4px; background: #14141d; color: #3f3f55;
+    font-size: 9px; display: flex; align-items: center; justify-content: center;
+  }
+  .dcell.rare { background: #b45309; color: #fff7ed; font-weight: 700; }
+  .dcell.uncommon { background: #1d4ed8; color: #eff6ff; font-weight: 700; }
+  .dcell.common { background: #334155; color: #e2e8f0; }
+  .dcell.done { outline: 2px solid #22c55e; outline-offset: -2px; }
+  .dlegend { margin-top: 6px; font-size: 10px; color: #8b8ba3; line-height: 1.5; }
 </style>
 </head>
 <body>

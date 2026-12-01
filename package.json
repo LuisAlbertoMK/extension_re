@@ -1,6 +1,6 @@
 {
   "name": "extension-ser",
-  "version": "2.18.2",
+  "version": "2.19.0",
   "private": true,
   "description": "Chrome extension and Node test harness for Social Reborn resource collection",
   "scripts": {

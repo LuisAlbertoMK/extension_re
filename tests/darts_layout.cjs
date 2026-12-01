@@ -16,6 +16,12 @@ eq(p.picks.length, 6, 'one pick per slot');
 eq([p.picks[0].balloon, p.picks[0].row, p.picks[0].col], [11, 3, 2], 'rare slot 0 is row 3 col 2');
 eq([p.picks[1].balloon, p.picks[1].row, p.picks[1].col], [3, 1, 4], 'rare slot 1 is row 1 col 4');
 eq(p.picks.map((x) => x.rarity), ['rare', 'rare', 'uncommon', 'uncommon', 'common', 'common'], 'rarities map to slots');
+// The popup draws the board as a 5x5 grid keyed by row,col: two picks on the same cell
+// would silently drop one of them.
+const cells = p.picks.map((x) => `${x.row},${x.col}`);
+eq(new Set(cells).size, 6, 'every pick lands on its own cell of the 5x5 board');
+eq(p.picks.every((x) => x.row >= 1 && x.row <= 5 && x.col >= 1 && x.col <= 5), true,
+  'rows and columns stay inside the 5x5 board');
 eq(p.extraReady, false, 'the extra is not ready yet');
 const all = [11, 3, 1, 8, 4, 0];
 eq(T.plan(SEED, WEEK, all).extraReady, true, 'covering the 6 slots makes the extra ready');
