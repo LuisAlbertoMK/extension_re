@@ -875,11 +875,14 @@
       innerWidth * (1 - CFG.mLeft - CFG.mRight), innerHeight * (1 - CFG.mTop - CFG.mBottom));
 
     const col = { meat: '#f44', wood: '#a63', gold: '#fc0', stone: '#aaa', idle: '#8cf' };
+    // The plate is sized to the text: a fixed 54 px box clipped "meat (ignored)" and every
+    // reject reason, so the overlay could not be read at the exact moment it is needed.
     const tag = (x, y, txt, c) => {
+      const tw = Math.ceil(g.measureText(txt).width) + 6;
       g.fillStyle = 'rgba(0,0,0,.75)';
-      g.fillRect(x, y - 15, 54, 14);
+      g.fillRect(x, y - 15, tw, 14);
       g.fillStyle = c;
-      g.fillText(txt, x + 2, y - 4);
+      g.fillText(txt, x + 3, y - 4);
     };
 
     g.lineWidth = 2;
@@ -893,7 +896,11 @@
     g.lineWidth = 1;
     g.setLineDash([4, 3]);
     g.font = '10px system-ui, sans-serif';
-    (result.rejects || []).forEach(t => {
+    // A frame with 40 rejects painted a wall of labels over the bubbles that were found
+    // correctly. Twelve is enough to see WHY something was dropped, and the badge below
+    // carries the total.
+    const rej = (result.rejects || []).slice(0, 12);
+    rej.forEach(t => {
       g.strokeStyle = '#ccc';
       g.strokeRect(t.x - t.w / 2, t.y - t.h / 2, t.w, t.h);
       const tx = t.why.slice(0, 28), tw = g.measureText(tx).width + 4;
@@ -925,15 +932,27 @@
       });
     }
 
-    // Count badge (offset down so it does not overlap the meat and wood badges)
+    // Count badge (offset down so it does not overlap the meat and wood badges). The
+    // reject count is what tells a calibration "14 found, 40 dropped" at a glance.
+    const why = {};
+    for (const r of result.rejects || []) {
+      const k = String(r.why).split(' ')[0];
+      why[k] = (why[k] || 0) + 1;
+    }
+    const whyTxt = Object.entries(why).map(([k, v]) => `${k}:${v}`).join(' ');
     g.fillStyle = 'rgba(0,0,0,.75)';
-    g.fillRect(10, 90, 210, 34);
+    g.fillRect(10, 90, 300, whyTxt ? 48 : 34);
     g.fillStyle = result.dialog ? '#0f0' : '#4fc3f7';
     g.font = 'bold 15px system-ui, sans-serif';
     g.fillText(
       result.dialog ? 'Res: gather-time dialog' : `Res: ${result.items.length} bubble(s)`,
       20, 113
     );
+    if (whyTxt) {
+      g.font = '11px system-ui, sans-serif';
+      g.fillStyle = '#9aa4b2';
+      g.fillText(`dropped ${(result.rejects || []).length}: ${whyTxt.slice(0, 60)}`, 20, 131);
+    }
   }
 
   async function calibrate() {
