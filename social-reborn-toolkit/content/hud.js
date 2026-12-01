@@ -149,6 +149,13 @@
     row.__flash = { text: String(text), until: Date.now() + 6000 };
   }
 
+  // Remaining time as min:ss (e.g. 12:05). The HUD rows and the popup both read the same
+  // shape; the popup formats its own copy because it runs in a separate context.
+  function fmtLeft(ms) {
+    const t = Math.max(0, Math.round((ms || 0) / 1000));
+    return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+  }
+
   function render() {
     if (!visible) return;
     modules.forEach(renderRow);
@@ -722,6 +729,7 @@
     raw: { captureClean, input: { moveTo, click, drag, get position() { return mouse ? { x: mouse.x, y: mouse.y } : null; } } },
     captureStats,
     humanGap,
+    fmtLeft,
     get captureFormat() { return captureFormat; },
     input: {
       moveTo: (...a) => waitResume().then(() => moveTo(...a)),

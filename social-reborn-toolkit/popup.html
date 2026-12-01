@@ -17,6 +17,13 @@
   .toggle.on { background: #166534; color: #dcfce7; }
   .toggle.on:hover { background: #1a7a3e; }
   .meta { display: flex; justify-content: space-between; align-items: center; margin-top: 7px; font-size: 11px; color: #8b8ba3; }
+  /* Remaining time: tabular figures so the digits do not jitter every second. */
+  .left { font-size: 11px; color: #8b8ba3; font-variant-numeric: tabular-nums; margin-right: 2px; }
+  .left:empty { display: none; }
+  details.adv { margin-top: 7px; }
+  details.adv > summary { font-size: 11px; color: #6f6f8c; cursor: pointer; list-style: none; }
+  details.adv > summary:hover { color: #e8e8ef; }
+  details.adv > summary::-webkit-details-marker { display: none; }
   .cal { background: transparent; color: #6f6f8c; font-size: 11px; padding: 2px 4px; }
   .cal:hover { color: #e8e8ef; }
   .hud { width: 100%; background: #1e1e2b; color: #8b8ba3; font-size: 11px; padding: 7px; }
@@ -30,12 +37,18 @@
     <div class="head">
       <span class="dot" id="meatDot"></span>
       <span class="name">Meat</span>
+      <span class="left" id="meatLeft"></span>
       <button class="toggle" id="meatToggle">Start</button>
     </div>
     <div class="meta">
       <span id="meatStats">—</span>
       <button class="cal" id="meatCal">🎯 calibrate</button>
     </div>
+    <div class="meta">
+      <label><input type="checkbox" id="meatAuto"> Autostart on reload</label>
+    </div>
+    <details class="adv" id="meatAdv">
+    <summary>More options</summary>
     <div class="meta">
       <span>Collect</span>
       <select class="opt" id="meatMode">
@@ -44,13 +57,7 @@
         <option value="click">click (one by one)</option>
       </select>
     </div>
-    <div class="meta">
-      <label><input type="checkbox" id="meatCustom"> Custom timings</label>
-    </div>
-    <div class="meta">
-      <label><input type="checkbox" id="meatAuto"> Autostart on reload</label>
-    </div>
-    <div id="meatTiming" style="display:none">
+    <div id="meatTiming">
     <div class="meta">
       <span>Idle gap (ms)</span>
       <div class="row" style="margin:0;gap:4px">
@@ -101,17 +108,23 @@
     </div>
     <button class="hud" id="meatApply" style="margin-top:6px">Apply meat timings</button>
     </div>
+    </details>
   </div>
 
   <div class="card">
     <div class="head">
       <span class="dot" id="woodDot"></span>
       <span class="name">Wood</span>
+      <span class="left" id="woodLeft"></span>
       <button class="toggle" id="woodToggle">Start</button>
     </div>
     <div class="meta">
       <span id="woodStats">—</span>
       <button class="cal" id="woodCal">🎯 calibrate</button>
+    </div>
+    <div class="meta">
+      <span>Trees marked ahead</span>
+      <input class="opt" id="woodQueue" type="number" min="1" max="50" value="15" style="width:60px">
     </div>
     <div class="meta">
       <label><input type="checkbox" id="woodAuto"> Autostart on reload</label>
@@ -123,6 +136,7 @@
     <div class="head">
       <span class="dot" id="resDot"></span>
       <span class="name">Resources</span>
+      <span class="left" id="resLeft"></span>
       <button class="toggle" id="resToggle">Start</button>
     </div>
     <div class="meta">

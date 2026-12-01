@@ -8,7 +8,7 @@
     intMin: 1600, intMax: 2400,   // ms between marks
     cutTime: 7000,                // ms to cut one tree
     noCutWindowMs: 45000,         // no clicked tree has fallen for this long = villager is dead/busy
-    maxQueue: 9,                  // queue cap (do not mark when full)
+    maxQueue: 15,                 // queue cap: how many trees may be marked ahead (do not mark when full)
     // Click bursts: when the scan sees several trees, several orders are given back to
     // back instead of one per cycle, so the queue refills before the villagers go idle.
     batchSize: 3,                 // trees clicked per cycle (0 = one at a time)
@@ -47,6 +47,8 @@
   let status = 'idle';
   let lastError = '';      // last capture/scan failure, shown in the popup
   const stats = { clicked: 0, cycles: 0, found: 0, queue: 0, pans: 0 };
+  // Last calibration result, so the popup can show how many trunks were detected.
+  let lastCal = null;
   let finish = [], recent = [];
   let emptyStreak = 0;     // consecutive scans with nothing to cut: slows polling while the map is empty
   let zeroStreak = 0;      // consecutive empty JPEG scans: gates the lossless confirmation
@@ -481,7 +483,9 @@
     if (!hasCanvas()) return;
     switch (m.type) {
       case 'WOOD_STATUS':
-        send({ running, status, error: lastError, stats: { ...stats, queue: queueSize() }, cfg: CFG, captureErrors: window.__SRToolkit?.captureStats?.errors || 0 });
+        send({ running, status, error: lastError, stats: { ...stats, queue: queueSize() },
+          leftMs: running ? Math.max(0, sessionEndsAt - Date.now()) : 0, cal: lastCal,
+          cfg: CFG, captureErrors: window.__SRToolkit?.captureStats?.errors || 0 });
         break;
       case 'WOOD_TOGGLE':
         running ? stop() : start();
@@ -495,21 +499,30 @@
         stop('stopped (hotkey)');
         break;
       case 'WOOD_CALIBRATE':
-        calibrate().then(n => send({ n })).catch(e => send({ n: 0, error: String((e && e.message) || e) }));
+        calibrateTracked().then(n => send({ n })).catch(e => send({ n: 0, error: String((e && e.message) || e) }));
         return true;
     }
   });
+
+  // Keeps the last calibration count so the popup can show how many trunks were detected.
+  const calibrateTracked = () => Promise.resolve(calibrate()).then(
+    (n) => { lastCal = typeof n === 'number' ? n : null; return n; },
+    (e) => { lastCal = null; throw e; });
 
   window.__SRToolkit?.register({
     id: 'wood',
     label: 'Wood',
     getStatus() {
-      const leftMin = running ? ` · ${Math.max(0, Math.ceil((sessionEndsAt - Date.now()) / 60000))}m` : '';
-      return { running, text: `${stats.clicked} marks · ${stats.pans} pans${leftMin}` };
+      const left = running
+        ? ` · ${(window.__SRToolkit?.fmtLeft
+          ? window.__SRToolkit.fmtLeft(sessionEndsAt - Date.now())
+          : Math.max(0, Math.ceil((sessionEndsAt - Date.now()) / 60000)) + 'm')}`
+        : '';
+      return { running, text: `${stats.clicked} marks · ${stats.pans} pans${left}` };
     },
     toggle() { running ? stop() : start(); },
     // Must return the promise: the HUD shows the count, or the reason it failed.
-    calibrate() { return calibrate(); },
+    calibrate() { return calibrateTracked(); },
     // Diagnostic dump: the raw lossless frame + detections/config as JSON, so a bad
     // detection can be reproduced offline from the exact pixels the detector saw.
     async exportFrame() {
@@ -532,6 +545,21 @@
   // every frame, and each one would otherwise run its own capture/click loop.
   chrome.storage.local.get(['woodAutoPan'], ({ woodAutoPan }) => { if (woodAutoPan === false) CFG.autoPan = false; });
   chrome.storage.onChanged.addListener((c) => { if (c.woodAutoPan) CFG.autoPan = c.woodAutoPan.newValue !== false; });
+
+  // How many trees the module may mark ahead. 15 by default and adjustable from the
+  // popup; the value is clamped so a typo cannot disable the cap or make it absurd.
+  const clampQueue = (v) => {
+    if (v === '' || v == null) return 15;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return 15;
+    return Math.max(1, Math.min(50, Math.round(n)));
+  };
+  chrome.storage.local.get(['woodMaxQueue'], ({ woodMaxQueue }) => {
+    if (woodMaxQueue !== undefined) CFG.maxQueue = clampQueue(woodMaxQueue);
+  });
+  chrome.storage.onChanged.addListener((c) => {
+    if (c.woodMaxQueue) CFG.maxQueue = clampQueue(c.woodMaxQueue.newValue);
+  });
   chrome.storage.local.get(['woodAutoStart'], ({ woodAutoStart }) => {
     if (!woodAutoStart) return;
     let tries = 0;

@@ -70,6 +70,8 @@
   let liveOverlay = false;               // calibration mode: keep the overlay updated
   let lastResult = { items: [], dialog: null, rejects: [] };
   const stats = { meat: 0, wood: 0, gold: 0, stone: 0, idle: 0, cycles: 0, found: 0, chosen: 0, paired: 0, round: 0 };
+  // Last calibration result, so the popup can show how many bubbles were detected.
+  let lastCal = null;
 
   const rand = (a, b) => a + Math.random() * (b - a);
   // Right-skewed wait for the schedule; the HUD owns it so the three modules share one
@@ -871,6 +873,7 @@
           running, status, error: lastError, stats: { ...stats }, cfg: CFG, liveOverlay,
           captureErrors: window.__SRToolkit?.captureStats?.errors || 0,
           round: roundCount, batch: CFG.batch, nextRoundAt,
+          leftMs: running ? Math.max(0, sessionEndsAt - Date.now()) : 0, cal: lastCal,
         });
         break;
       case 'RES_TOGGLE':
@@ -898,10 +901,15 @@
         send({ ok: true, cfg: CFG });
         break;
       case 'RES_CALIBRATE':
-        calibrate().then(n => send({ n })).catch(e => send({ n: 0, error: String((e && e.message) || e) }));
+        calibrateTracked().then(n => send({ n })).catch(e => send({ n: 0, error: String((e && e.message) || e) }));
         return true;
     }
   });
+
+  // Keeps the last calibration count so the popup can show how many bubbles were detected.
+  const calibrateTracked = () => Promise.resolve(calibrate()).then(
+    (n) => { lastCal = typeof n === 'number' ? n : null; return n; },
+    (e) => { lastCal = null; throw e; });
 
   window.__SRToolkit?.register({
     id: 'res',
@@ -909,14 +917,16 @@
     getStatus() {
       const base = `${stats.meat + stats.wood + stats.gold + stats.stone} picked · ${stats.chosen} timed`;
       if (running) {
-        const leftMin = Math.max(0, Math.ceil((sessionEndsAt - Date.now()) / 60000));
-        return { running, text: `${base} · B${block}/${CFG.blocks} · ${leftMin}m` };
+        const left = window.__SRToolkit?.fmtLeft
+          ? window.__SRToolkit.fmtLeft(sessionEndsAt - Date.now())
+          : `${Math.max(0, Math.ceil((sessionEndsAt - Date.now()) / 60000))}m`;
+        return { running, text: `${base} · B${block}/${CFG.blocks} · ${left}` };
       }
       return { running, text: status === 'idle' ? base : `${base} · ${status}` };
     },
     toggle() { running ? stop() : start(); },
     // Must return the promise: the HUD shows the count, or the reason it failed.
-    calibrate() { return calibrate(); },
+    calibrate() { return calibrateTracked(); },
     // Diagnostic dump: lossless frame + detections/rejects as JSON, same as meat and
     // wood, so a bad bubble detection can be reproduced offline from the exact pixels.
     async exportFrame() {

@@ -125,6 +125,8 @@
   let zeroStreak = 0;      // consecutive cycles that detected nothing
   let stopReason = '';
   const stats = { collected: 0, cycles: 0, lastFound: 0 };
+  // Last calibration result, so the popup can show how many icons were detected.
+  let lastCal = null;
   let nextCollectionTime = null;
   // Consecutive cycles that detected nothing. Used to decide when a lossless re-check
   // of an empty frame is worth its cost.
@@ -969,7 +971,9 @@
     if (!document.querySelector('canvas')) return;
     switch (msg.type) {
       case 'MEAT_STATUS':
-        sendResponse({ running, stats, nextCollectionTime, isTabVisible, error: lastError, cfg: CONFIG, captureErrors: window.__SRToolkit?.captureStats?.errors || 0 });
+        sendResponse({ running, stats, nextCollectionTime, isTabVisible, error: lastError,
+          leftMs: running ? Math.max(0, sessionEndsAt - Date.now()) : 0, cal: lastCal,
+          cfg: CONFIG, captureErrors: window.__SRToolkit?.captureStats?.errors || 0 });
         break;
       case 'MEAT_TOGGLE':
         running ? stop() : start();
@@ -997,7 +1001,7 @@
         sendResponse({ ok: true, cfg: CONFIG });
         break;
       case 'MEAT_CALIBRATE':
-        calibrate()
+        calibrateTracked()
           .then(n => sendResponse({ n }))
           .catch(e => {
             sendResponse({ n: 0, error: String(e) });
@@ -1006,6 +1010,12 @@
     }
   });
 
+  // Keeps the last calibration count so the popup can show how many icons were detected,
+  // and returns the original value/reason unchanged to the caller.
+  const calibrateTracked = () => Promise.resolve(calibrate()).then(
+    (n) => { lastCal = typeof n === 'number' ? n : null; return n; },
+    (e) => { lastCal = null; throw e; });
+
   // Register into the shared in-page HUD so both modules are controllable
   // without the toolbar popup (needed in fullscreen).
   window.__SRToolkit?.register({
@@ -1013,21 +1023,24 @@
     label: 'Meat',
     getStatus() {
       const base = `${stats.collected}c · ${stats.cycles}cy`;
+      const left = window.__SRToolkit?.fmtLeft;
       if (running) {
         if (breakUntil > Date.now()) {
-          return { running, text: `${base} · break ${Math.ceil((breakUntil - Date.now()) / 60000)}m · round ${roundNo}` };
+          const br = left ? left(breakUntil - Date.now()) : `${Math.ceil((breakUntil - Date.now()) / 60000)}m`;
+          return { running, text: `${base} · break ${br} · round ${roundNo}` };
         }
-        const leftMin = Math.max(0, Math.ceil((sessionEndsAt - Date.now()) / 60000));
+        const leftTxt = left ? left(sessionEndsAt - Date.now())
+          : `${Math.max(0, Math.ceil((sessionEndsAt - Date.now()) / 60000))}m`;
         if (nextCollectionTime) {
           const secs = Math.max(0, Math.ceil((nextCollectionTime - Date.now()) / 1000));
-          return { running, text: `${base} · ${secs}s · ${leftMin}m` };
+          return { running, text: `${base} · ${secs}s · ${leftTxt}` };
         }
-        return { running, text: `${base} · ${leftMin}m left` };
+        return { running, text: `${base} · ${leftTxt} left` };
       }
       return { running, text: stopReason ? `${base} · ${stopReason}` : base };
     },
     toggle() { running ? stop() : start(); },
-    calibrate() { return calibrate(); },
+    calibrate() { return calibrateTracked(); },
     exportFrame() { return exportFrame(); },
     redraw() { if (liveOverlay) drawOverlay(lastTargets); }
   });

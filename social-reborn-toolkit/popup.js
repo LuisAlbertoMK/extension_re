@@ -19,23 +19,37 @@ async function send(msg) {
   }
 }
 
+// Remaining time as min:ss, the same shape the HUD rows use.
+function fmtLeft(ms) {
+  if (!ms || ms <= 0) return '';
+  const t = Math.round(ms / 1000);
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+}
+
 function paint(prefix, res, runningLabel, idleLabel, statsText) {
   const dot = $(prefix + 'Dot');
   const btn = $(prefix + 'Toggle');
   const stats = $(prefix + 'Stats');
+  const left = $(prefix + 'Left');
+  const cal = $(prefix + 'Cal');
 
   if (!res) {
     dot.className = 'dot';
     btn.textContent = idleLabel;
     btn.className = 'toggle';
     stats.textContent = 'no connection';
+    if (left) left.textContent = '';
     return false;
   }
 
-  dot.className = 'dot ' + (res.running ? 'on' : '');
+  dot.className = 'dot ' + (res.running ? ' on' : '');
   btn.textContent = res.running ? runningLabel : idleLabel;
   btn.className = 'toggle' + (res.running ? ' on' : '');
   stats.textContent = statsText(res);
+  // The count found by the last calibration stays on the button: it is the number the
+  // user needs to compare against what is actually on screen.
+  if (cal) cal.textContent = res.cal == null ? '🎯 calibrate' : `🎯 ${res.cal}`;
+  if (left) left.textContent = res.running ? fmtLeft(res.leftMs) : '';
   return true;
 }
 
@@ -213,26 +227,23 @@ $('meatSession').addEventListener('change', (e) => {
   $('meatApply').click();
 });
 
-$('meatCustom').addEventListener('change', async (e) => {
-  const box = $('meatTiming');
-  box.style.display = e.target.checked ? 'block' : 'none';
-  if (e.target.checked && !$('meat_minDelay').value) {
-    const r = await send({ type: 'MEAT_STATUS' });
-    if (r && r.cfg) {
-      const c = r.cfg;
-      $('meat_minDelay').value = c.minDelay;
-      $('meat_maxDelay').value = c.maxDelay;
-      $('meat_dragMinDelay').value = c.dragMinDelay;
-      $('meat_dragMaxDelay').value = c.dragMaxDelay;
-      $('meat_clickDelayMin').value = c.clickDelayMin;
-      $('meat_clickDelayMax').value = c.clickDelayMax;
-      $('meat_sessMin').value = Math.round(c.sessionMinMs / 60000);
-      $('meat_sessMax').value = Math.round(c.sessionMaxMs / 60000);
-      $('meat_rounds').value = c.rounds || 1;
-      $('meat_pauseMin').value = Math.round((c.roundPauseMinMs ?? 300000) / 60000);
-      $('meat_pauseMax').value = Math.round((c.roundPauseMaxMs ?? 420000) / 60000);
-    }
-  }
+$('meatAdv').addEventListener('toggle', async () => {
+  // Fill the advanced fields once, the first time the section is opened.
+  if (!$('meatAdv').open || $('meat_minDelay').value) return;
+  const r = await send({ type: 'MEAT_STATUS' });
+  if (!r || !r.cfg) return;
+  const c = r.cfg;
+  $('meat_minDelay').value = c.minDelay;
+  $('meat_maxDelay').value = c.maxDelay;
+  $('meat_dragMinDelay').value = c.dragMinDelay;
+  $('meat_dragMaxDelay').value = c.dragMaxDelay;
+  $('meat_clickDelayMin').value = c.clickDelayMin;
+  $('meat_clickDelayMax').value = c.clickDelayMax;
+  $('meat_sessMin').value = Math.round(c.sessionMinMs / 60000);
+  $('meat_sessMax').value = Math.round(c.sessionMaxMs / 60000);
+  $('meat_rounds').value = c.rounds || 1;
+  $('meat_pauseMin').value = Math.round((c.roundPauseMinMs ?? 300000) / 60000);
+  $('meat_pauseMax').value = Math.round((c.roundPauseMaxMs ?? 420000) / 60000);
 });
 
 $('meatMode').addEventListener('change', async (e) => {
@@ -300,6 +311,25 @@ for (const [id, key] of Object.entries(AUTOSTART)) {
 
 chrome.storage.local.get(['woodAutoPan'], ({ woodAutoPan }) => { $('woodPan').checked = woodAutoPan !== false; });
 $('woodPan').addEventListener('change', (e) => chrome.storage.local.set({ woodAutoPan: e.target.checked }));
+
+// How many trees may be marked ahead. Persisted so a reload keeps the choice, and sent
+// as a live config patch so the running module picks it up without a page reload.
+const woodQueue = $('woodQueue');
+const clampQueue = (v) => {
+  if (v === '' || v == null) return 15;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 15;
+  return Math.max(1, Math.min(50, Math.round(n)));
+};
+chrome.storage.local.get(['woodMaxQueue'], ({ woodMaxQueue }) => {
+  woodQueue.value = clampQueue(woodMaxQueue ?? 15);
+});
+woodQueue.addEventListener('change', async () => {
+  const v = clampQueue(woodQueue.value);
+  woodQueue.value = v;
+  await chrome.storage.local.set({ woodMaxQueue: v });
+  await send({ type: 'WOOD_CONFIG', config: { maxQueue: v } });
+});
 
 setInterval(refresh, 1000);
 refresh();
