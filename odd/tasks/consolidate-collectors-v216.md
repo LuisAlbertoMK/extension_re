@@ -34,6 +34,7 @@ Test runner: `node tests/all.cjs` (25 files). Golden: `node tests/run.cjs --upda
 - T6 — Autostart: move camera to ideal collection coordinates. [pending]
 - T7 — Branch layout + docs. [done 0ce3efe]
 - T8 — Work-unit commits + push to `pruebas`; `main` untouched. [done: 7e838ad..4da0ef0]
+- T9 — Darts helper (read-only): compute the weekly board from `dartsRandomSeed` and show the 6 balloons to pick (one per slot) in the popup. [done 9bb3a56]
 
 ## Log
 
