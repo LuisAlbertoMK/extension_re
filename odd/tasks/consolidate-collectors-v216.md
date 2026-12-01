@@ -26,14 +26,14 @@ Test runner: `node tests/all.cjs` (25 files). Golden: `node tests/run.cjs --upda
 
 ## Tasks
 
-- T1 — Consolidate source: fix21 as base (hud, popup, background, manifest, social*, resources with the v17 detector). Bump to 2.16.0. [inline]
-- T2 — Modernize synthetic fixtures to match the real frame (dark outline, real sizes, res = stone/wood/gold) and regenerate golden. [inline]
+- T1 — Consolidate source: fix21 as base (hud, popup, background, manifest, social*, resources with the v17 detector). Bump to 2.16.0. [done 3c08aa9]
+- T2 — Modernize synthetic fixtures to match the real frame (dark outline, real sizes, res = stone/wood/gold) and regenerate golden. [done 3c08aa9]
 - T3 — Minimal HUD. [pending]
 - T4 — Minimal popup + remaining time `min:ss` + calibration count. [pending]
 - T5 — Custom duration default 2 h with 3–7 min pauses, adaptable per module. [pending]
 - T6 — Autostart: move camera to ideal collection coordinates. [pending]
-- T7 — Branch layout + docs. [pending]
-- T8 — Work-unit commits + push to `pruebas`; `main` untouched. [pending]
+- T7 — Branch layout + docs. [done 0ce3efe]
+- T8 — Work-unit commits + push to `pruebas`; `main` untouched. [done: 7e838ad..4da0ef0]
 
 ## Log
 
