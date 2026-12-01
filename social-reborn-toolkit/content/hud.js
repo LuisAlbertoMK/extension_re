@@ -688,6 +688,26 @@
 
   document.addEventListener('fullscreenchange', onFullscreenChange);
 
+  // Pause gate: while paused, every capture and cursor call from the collectors waits.
+  // The Social helper uses the raw (ungated) versions. A watchdog releases a pause that
+  // was never resumed, so a crash can never freeze the collectors for good.
+  let pauseCount = 0, resumeWaiters = [], pauseWatchdog = 0, lastResumeAt = 0;
+  const waitResume = () => (pauseCount > 0 ? new Promise(r => resumeWaiters.push(r)) : Promise.resolve());
+  function releaseAll() {
+    pauseCount = 0; clearTimeout(pauseWatchdog);
+    lastResumeAt = Date.now();
+    const w = resumeWaiters; resumeWaiters = []; w.forEach(r => r());
+  }
+  function pause() {
+    pauseCount++;
+    clearTimeout(pauseWatchdog);
+    pauseWatchdog = setTimeout(releaseAll, 120000);
+  }
+  function resume() {
+    pauseCount = Math.max(0, pauseCount - 1);
+    if (pauseCount === 0) releaseAll();
+  }
+
   window.__SRToolkit = {
     register(m) {
       if (!m || !m.id || modules.some(x => x.id === m.id)) return;
@@ -697,14 +717,16 @@
     mountOverlay,
     clearOverlay,
     hasOverlay,
-    captureClean,
+    captureClean: (o) => ((o && o.bypassPause) ? captureClean(o) : waitResume().then(() => captureClean(o))),
+    pause, resume, get paused() { return pauseCount > 0; }, get lastResumeAt() { return lastResumeAt; },
+    raw: { captureClean, input: { moveTo, click, drag, get position() { return mouse ? { x: mouse.x, y: mouse.y } : null; } } },
     captureStats,
     humanGap,
     get captureFormat() { return captureFormat; },
     input: {
-      moveTo,
-      click,
-      drag,
+      moveTo: (...a) => waitResume().then(() => moveTo(...a)),
+      click: (...a) => waitResume().then(() => click(...a)),
+      drag: (...a) => waitResume().then(() => drag(...a)),
       get mode() { return inputMode; },
       get position() { return mouse ? { x: mouse.x, y: mouse.y } : null; }
     },

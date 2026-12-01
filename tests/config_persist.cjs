@@ -36,7 +36,7 @@ assert(meat.T.CONFIG.collectMode === 'click',
   `the stored collect mode is applied at load (${meat.T.CONFIG.collectMode})`);
 assert(meat.T.CONFIG.clickDelayMin === 1111,
   `the stored timing is applied at load (${meat.T.CONFIG.clickDelayMin})`);
-assert(meat.T.CONFIG.clickDelayMax === 2000,
+assert(meat.T.CONFIG.clickDelayMax === 1300,
   `keys that were never stored keep their default (${meat.T.CONFIG.clickDelayMax})`);
 
 let reply = null;
@@ -52,7 +52,7 @@ assert(saved && saved.collectMode === 'click' && saved.clickDelayMin === 1111,
 // --- resources --------------------------------------------------------------
 const res = load('resources.js', '{ CFG }', { resConfig: { option: 3 } });
 assert(res.T.CFG.option === 3, `the stored gather time is applied at load (${res.T.CFG.option})`);
-assert(res.T.CFG.cycMin === 5000, `unrelated defaults are untouched (${res.T.CFG.cycMin})`);
+assert(res.T.CFG.cycMin === 3500, `unrelated defaults are untouched (${res.T.CFG.cycMin})`);
 
 reply = null;
 res.listeners[0]({ type: 'RES_CONFIG', config: { option: 1 } }, {}, (r) => { reply = r; });

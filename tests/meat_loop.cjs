@@ -1,7 +1,7 @@
 // Verifies the meat click burst: it clicks every detected icon, and it aborts when
 // the module is stopped mid-burst or the session cap has expired.
 const shim = require('./shim.cjs');
-const { base, rect } = require('./frames.cjs');
+const { base, meatBubble } = require('./frames.cjs');
 
 let clicks = 0, stopAfter = -1, T = null;
 const drags = [];
@@ -11,8 +11,7 @@ function frame(n, y0) {
   const { d } = base(w, h, 3);
   for (let k = 0; k < n; k++) {
     const x = 60 + k * 120;
-    rect(d, w, x, y0, 30, 30, 245, 245, 245);
-    rect(d, w, x + 9, y0 + 9, 12, 12, 190, 45, 40);
+    meatBubble(d, w, x, y0);
   }
   return { w, h, data: d };
 }
@@ -83,7 +82,8 @@ function assert(c, m) {
   // Mixed mode must produce both kinds of run, not just one.
   shim.CUR = frame(5, 800);
   T.CONFIG.collectMode = 'mixed';
-  T.CONFIG.mixedDragChance = 0.5;
+  T.CONFIG.mixedDragChanceMin = 0.5;
+  T.CONFIG.mixedDragChanceMax = 0.5;
   let d = 0, c = 0;
   for (let i = 0; i < 24; i++) {
     clicks = 0; drags.length = 0;

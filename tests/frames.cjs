@@ -17,4 +17,30 @@ function rect(d, w, x0, y0, bw, bh, R, G, B) {
     d[q] = R; d[q + 1] = G; d[q + 2] = B; d[q + 3] = 255;
   }
 }
-module.exports = { rng, base, rect };
+
+// Real bubbles are a white card with a DARK outline and a coloured icon in the middle.
+// Both collectors reject a white card without that outline (meat: darkRing >= 20,
+// resources: ring >= 40% of the perimeter), so a faithful fixture must draw it.
+// Real frame measured (1318x631): 46x48 card, ~370 red px, ~240 dark px in a 3px box.
+function card(d, w, x, y, bw, bh) {
+  rect(d, w, x, y, bw, bh, 40, 38, 36);            // dark outline
+  rect(d, w, x + 2, y + 2, bw - 4, bh - 4, 248, 248, 248); // white card
+}
+
+function meatBubble(d, w, x, y, bw = 46, bh = 48) {
+  card(d, w, x, y, bw, bh);
+  const n = Math.max(20, Math.round((bw - 4) * 0.5)); // 21px icon -> ~440 red px
+  rect(d, w, x + ((bw - n) >> 1), y + ((bh - n) >> 1), n, n, 198, 48, 44);
+}
+
+const RES_COLORS = { meat: [220, 40, 40], wood: [150, 95, 45], gold: [220, 190, 40], stone: [150, 150, 150] };
+
+function resBubble(d, w, x, y, bw = 64, bh = 68, type = 'gold') {
+  card(d, w, x, y, bw, bh);
+  const iw = Math.max(16, Math.round((bw - 4) * 0.42));
+  const ih = Math.max(16, Math.round((bh - 4) * 0.42));
+  const c = RES_COLORS[type] || RES_COLORS.gold;
+  rect(d, w, x + ((bw - iw) >> 1), y + ((bh - ih) >> 1), iw, ih, c[0], c[1], c[2]);
+}
+
+module.exports = { rng, base, rect, card, meatBubble, resBubble, RES_COLORS };

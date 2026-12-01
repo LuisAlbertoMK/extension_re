@@ -3,7 +3,7 @@
 // must exploit that (two buildings per dialog) and must not lose the last building when it
 // is the only one left on the map.
 const shim = require('./shim.cjs');
-const { base, rect } = require('./frames.cjs');
+const { base, rect, resBubble } = require('./frames.cjs');
 
 const W = 1600, H = 900;
 const SPOTS = [[260, 220], [520, 220], [780, 220], [1040, 300]];
@@ -15,10 +15,7 @@ let dialogClicks = 0, bubbleClicks = 0, reClicks = 0;
 
 function mapFrame() {
   const { d } = base(W, H, 12);
-  for (const [x, y] of remaining) {
-    rect(d, W, x, y, 40, 40, 250, 250, 250);
-    rect(d, W, x + 14, y + 14, 12, 12, 220, 190, 40);
-  }
+  for (const [x, y] of remaining) resBubble(d, W, x, y, 64, 68, 'gold');
   return { w: W, h: H, data: d };
 }
 

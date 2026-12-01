@@ -7,18 +7,18 @@
   const CONFIG = {
     // Idle gap between runs. The map refills slower than a full pass takes, so a long
     // skip just leaves items uncollected.
-    minDelay: 10000,
-    maxDelay: 25000,
-    dragMinDelay: 30000,
-    dragMaxDelay: 40000,
+    minDelay: 35000,
+    maxDelay: 39000,
+    dragMinDelay: 35000,
+    dragMaxDelay: 39000,
     // Pause between clicks (ms). Human pace for picking up items one by one, tuned to
     // 80% of the original 1200-2500 so a click-only run is 20% faster.
-    clickDelayMin: 960,
-    clickDelayMax: 2000,
+    clickDelayMin: 600,
+    clickDelayMax: 1300,
     // Occasional longer pause, like getting distracted mid-run.
-    distractionChance: 0.05,
-    distractionMin: 2000,
-    distractionMax: 3500,
+    distractionChance: 0.03,
+    distractionMin: 1500,
+    distractionMax: 2500,
     // Chance of skipping a whole run, like not noticing the items at all. Set to 0 so
     // every run the map has items, they are all collected.
     skipCycleChance: 0,
@@ -29,9 +29,9 @@
     // Chance of breaking the optimal path by doubling back to a far item.
     detourChance: 0.15,
     // One longer pause somewhere in a run, so the run length is not a near-constant.
-    runPauseChance: 0.2,
-    runPauseMin: 3000,
-    runPauseMax: 7000,
+    runPauseChance: 0.1,
+    runPauseMin: 2000,
+    runPauseMax: 4000,
     // Hard session cap: the collector stops itself after a random 20-30 minutes.
     // Ignored for a round when roundDurationsMs has an entry for it.
     sessionMinMs: 20 * 60 * 1000,
@@ -45,15 +45,15 @@
     roundPauseMaxMs: 5 * 60 * 1000,
     // Anti-bot: delay before the first click. A range, not a constant: a fixed delay
     // before every single run is its own signature.
-    preClickDelayMin: 180,
-    preClickDelayMax: 520,
+    preClickDelayMin: 120,
+    preClickDelayMax: 350,
     // Anti-bot: click position jitter (px)
     clickJitter: 3,
     // Cursor travel time bounds (ms). Duration is derived from distance, so a short hop
     // is quick and a long one is slow - never the other way around. Scaled to 80% with
     // the click delay, so a whole click-only run is 20% shorter.
-    moveMinMs: 72,
-    moveMaxMs: 560,
+    moveMinMs: 60,
+    moveMaxMs: 400,
     // Fraction of the icons on screen clicked per cycle (random inside this range)
     clickRatioMin: 1.0,
     clickRatioMax: 1.0,
@@ -65,7 +65,7 @@
     minBoxSize: 20,
     maxBoxSize: 50,
     // Minimum red pixels inside the box
-    minRedPixelsInside: 50,
+    minRedPixelsInside: 300,
     // Maximum red pixels inside the box
     maxRedPixelsInside: 1500,
     // Minimum white pixel ratio on the box border
@@ -79,10 +79,10 @@
     // Probability that a 'mixed' cycle sweeps instead of clicking one by one. It drifts
     // from the low value to the high one across the session instead of staying fixed,
     // averaging the requested 75% drag / 25% click split.
-    mixedDragChanceMin: 0.7,
-    mixedDragChanceMax: 0.8,
+    mixedDragChanceMin: 0.8,
+    mixedDragChanceMax: 0.9,
     // Drag speed in px/ms and the hard duration cap for one gesture.
-    dragSpeed: 0.9,
+    dragSpeed: 1.3,
     dragMinMs: 3000,
     dragMaxMs: 5000,
     dragJitter: 5
@@ -269,7 +269,7 @@
           // STEP 2: for each white region, check whether it contains red inside
           const validIcons = [];
           // Why white regions were rejected, so a 0-result calibration says what to tune.
-          const rej = { tiny: 0, small: 0, large: 0, aspect: 0, redLow: 0, redHigh: 0, border: 0 };
+          const rej = { tiny: 0, small: 0, large: 0, aspect: 0, redLow: 0, redHigh: 0, border: 0, dark: 0 };
 
           for (const region of whiteRegions) {
             const { minX, minY, maxX, maxY } = region;
@@ -303,6 +303,18 @@
             }
             const borderRatio = borderTotal > 0 ? borderWhite / borderTotal : 0;
             if (borderRatio < CONFIG.minWhiteBorderRatio) { rej.border++; continue; }
+
+            // A real bubble has a black outline; wall blocks and menu icons do not.
+            let darkRing = 0;
+            const rx0 = Math.max(0, minX - 3), rx1 = Math.min(w - 1, maxX + 3);
+            const ry0 = Math.max(0, minY - 3), ry1 = Math.min(h - 1, maxY + 3);
+            for (let py = ry0; py <= ry1; py++) {
+              for (let px = rx0; px <= rx1; px++) {
+                const o = (py * w + px) * 4;
+                if (data[o] < 70 && data[o + 1] < 70 && data[o + 2] < 70) darkRing++;
+              }
+            }
+            if (darkRing < 20) { rej.dark++; continue; }
 
             const centerX = Math.round((minX + maxX) / 2);
             const centerY = Math.round((minY + maxY) / 2);
@@ -677,9 +689,38 @@
     }
   }
 
+  // After a reload the camera sits on the base. Closed loop: find the meat bubbles, and
+  // drag the map until their centre sits near the middle of the screen (the vineyards are
+  // to the right of the base, so with too few bubbles in view it drags left).
+  async function goToVineyards() {
+    const input = window.__SRToolkit?.input;
+    if (!input || typeof input.drag !== 'function') return;
+    for (let i = 0; i < 14; i++) {
+      const shot = await capture('jpeg');
+      if (!shot || shot.error) return;
+      const res = await analyzeScreenshot(shot.dataUrl);
+      const t = res.targets;
+      let dx = -innerWidth * 0.4, dy = 0;
+      if (t.length >= 3) {
+        const sx = innerWidth / res.screenshot[0], sy = innerHeight / res.screenshot[1];
+        const cx = t.reduce((a, q) => a + q.screenshotX, 0) / t.length * sx;
+        const cy = t.reduce((a, q) => a + q.screenshotY, 0) / t.length * sy;
+        dx = innerWidth * 0.45 - cx; dy = innerHeight * 0.45 - cy;
+        if (t.length >= 8 && Math.hypot(dx, dy) < 100) return;
+      }
+      const len = Math.hypot(dx, dy), maxLen = innerWidth * 0.45;
+      if (len > maxLen) { dx *= maxLen / len; dy *= maxLen / len; }
+      const x0 = innerWidth * 0.5 - dx / 2, y0 = innerHeight * 0.5 - dy / 2;
+      const raw = densify([{ x: x0, y: y0 }, { x: x0 + dx, y: y0 + dy }]);
+      await input.moveTo(raw[0].x, raw[0].y, 400);
+      await input.drag(humanizePath(raw, 3), 1000);
+      await new Promise(r => setTimeout(r, 1000));
+    }
+  }
+
   function start() {
     if (running) return;
-    running = true;
+    running = true; window.__srOwner = 'meat';
     stopReason = '';
     errStreak = 0;
     zeroStreak = 0;
@@ -737,7 +778,7 @@
 
   function stop(reason) {
     breakUntil = 0;
-    running = false;
+    running = false; if (window.__srOwner === 'meat') window.__srOwner = null;
     loopToken++; // invalidate any callback that is already queued
     stopReason = reason || '';
     if (window.__meatTimeout) clearTimeout(window.__meatTimeout);
@@ -992,7 +1033,8 @@
     if (meatConfig && typeof meatConfig === 'object') applyConfig(meatConfig);
     if (!meatAutoStart) return;
     let tries = 0;
-    const arm = () => { if (document.querySelector('canvas')) start(); else if (++tries < 60) setTimeout(arm, 500); };
+    const go = () => { if (running) return; if (window.__srOwner) setTimeout(go, 5000); else { goToVineyards().catch(() => {}).then(() => { if (!running) start(); }); } };
+    const arm = () => { if (document.querySelector('canvas')) { const delay = 3 * 60000 + Math.random() * 4 * 60000; setTimeout(go, delay); } else if (++tries < 60) setTimeout(arm, 500); };
     arm();
   });
 

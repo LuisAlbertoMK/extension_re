@@ -219,3 +219,8 @@ chrome.commands.onCommand.addListener((command) => {
     chrome.tabs.sendMessage(tab.id, { type }).catch(() => {});
   });
 });
+
+// Nothing may autostart unless the user ticks it again: stale flags from older versions are cleared on every install/update.
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.storage.local.set({ meatAutoStart: false, woodAutoStart: false, resAutoStart: false, socAutoStart: false });
+});

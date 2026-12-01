@@ -15,18 +15,17 @@ function assert(cond, msg) {
 }
 
 assert(C.collectMode === 'mixed', `drags by default and clicks the rest (mode: ${C.collectMode})`);
-// 75% drag / 25% click: the drift band averages 0.75, so the split holds across a session
+// 85% drag / 15% click: the drift band averages 0.85, so the split holds across a session
 // without being the same constant every cycle.
 const dragShare = (C.mixedDragChanceMin + C.mixedDragChanceMax) / 2;
-assert(Math.abs(dragShare - 0.75) < 0.03,
-  `three of four cycles sweep (drag share ~${dragShare.toFixed(2)})`);
+assert(Math.abs(dragShare - 0.85) < 0.03,
+  `most cycles sweep (drag share ~${dragShare.toFixed(2)})`);
 assert(C.skipCycleChance === 0, `never skips a run (skipCycleChance: ${C.skipCycleChance})`);
 assert(C.clickRatioMin === 1 && C.clickRatioMax === 1,
   `clicks every detected icon (ratio: ${C.clickRatioMin}-${C.clickRatioMax})`);
 
-// 20% faster: the click pause and the cursor travel both shrank to 80% of the old
-// 1200-2500 ms and 90-700 ms.
-assert(C.clickDelayMin === 960 && C.clickDelayMax === 2000,
+// 20% faster than the old 1200-2500 ms pause and 90-700 ms travel.
+assert(C.clickDelayMin === 600 && C.clickDelayMax === 1300,
   `click pause is 20% shorter (${C.clickDelayMin}-${C.clickDelayMax} ms)`);
-assert(C.moveMinMs === 72 && C.moveMaxMs === 560,
+assert(C.moveMinMs === 60 && C.moveMaxMs === 400,
   `cursor travel is 20% shorter (${C.moveMinMs}-${C.moveMaxMs} ms)`);

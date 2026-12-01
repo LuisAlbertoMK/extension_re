@@ -2,7 +2,7 @@
 // the building panel at the bottom. That fabricated a dialog, which blanks every bubble
 // for that frame and makes the collector click the UI instead of the map.
 const shim = require('./shim.cjs');
-const { base, rect } = require('./frames.cjs');
+const { base, rect, resBubble } = require('./frames.cjs');
 
 const W = 1600, H = 900;
 const keys = [];
@@ -18,8 +18,7 @@ function buttons(d, y0, n) {
 function bubbles(d, n) {
   for (let i = 0; i < n; i++) {
     const x = 200 + i * 140;
-    rect(d, W, x, 200, 30, 30, 245, 245, 245);
-    rect(d, W, x + 9, 209, 12, 12, 190, 45, 40);
+    resBubble(d, W, x, 200, 64, 68, 'gold');
   }
 }
 

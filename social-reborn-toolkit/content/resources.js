@@ -7,15 +7,15 @@
   'use strict';
 
   const CFG = {
-    cycMin: 5000, cycMax: 7000,        // ms entre ciclos (5-7s tras la ultima asignacion)
+    cycMin: 3500, cycMax: 5500,        // ms entre ciclos (5-7s tras la ultima asignacion)
     whiteMin: 243,                       // umbral de "blanco" de la burbuja
-    wMin: 30, wMax: 65, hMin: 30, hMax: 70, // tamaño burbuja (px de screenshot)
+    wMin: 56, wMax: 84, hMin: 56, hMax: 88, // tamaño burbuja (px de screenshot)
     minPx: 40,                           // píxeles mínimos del color del recurso
     mTop: 0.09, mBottom: 0.14, mLeft: 0.07, mRight: 0.08, // zonas UI excluidas (fracción)
     // The floating resource counter at the bottom center (meat/wood/gold/stone) looks
     // like a row of bubbles. Exclude its band so it is never a false 17th detection.
     barTop: 0.70, barBottom: 0.95, barLeft: 0.33, barRight: 0.67,
-    jitter: 5, gapMin: 350, gapMax: 900, // jitter y pausa entre clicks (ms)
+    jitter: 5, gapMin: 200, gapMax: 480, // jitter y pausa entre clicks (ms)
     // The game takes the first click as a selection and opens the shared "choose time"
     // dialog with the second one, so two buildings are assigned by a single dialog. 1
     // disables it and goes back to one bubble per dialog.
@@ -27,12 +27,14 @@
     // A round is over after this many assignments: the map stops handing out bubbles
     // until the workers finish, so scanning is pointless until then.
     batch: 16,
-    batchMin: 6 * 60 * 1000, batchMax: 7 * 60 * 1000,
+    batchMin: 5 * 60 * 1000 + 20000, batchMax: 6 * 60 * 1000,
     option: 0,                           // 0=5min(arriba-izq) 1=1h 2=4h 3=8h
     // Wait before picking the gather time. Kept short: the dialog is on screen the whole
     // time and a long wait risks it closing on its own.
-    btnWMin: 80, btnWMax: 140, btnHMin: 20, btnHMax: 40, // botón "Elegir" (px)
+    btnWMin: 60, btnWMax: 160, btnHMin: 12, btnHMax: 40, // botón "Elegir" (px)
     // Hard session cap, same anti-bot model as the meat and wood modules.
+    blocks: 2, blockMs: 35 * 60 * 1000,
+    breakMinMs: 2 * 60 * 1000, breakMaxMs: 5 * 60 * 1000,
     sessionMinMs: 20 * 60 * 1000,
     sessionMaxMs: 30 * 60 * 1000,
     // captureVisibleTab allows ~2 calls/second and fails above that. Every capture waits
@@ -53,10 +55,10 @@
   let errStreak = 0;      // consecutive cycles that threw (capture/decode failures)
   let assignFails = 0;    // consecutive cycles that queued buildings but assigned none
   let lastError = '';                    // last capture/scan failure, shown in the popup
-  let sessionEndsAt = 0;
+  let sessionEndsAt = 0, block = 1, carry = null;
   let liveOverlay = false;               // calibration mode: keep the overlay updated
   let lastResult = { items: [], dialog: null, rejects: [] };
-  const stats = { meat: 0, wood: 0, gold: 0, stone: 0, cycles: 0, found: 0, chosen: 0, paired: 0, round: 0 };
+  const stats = { meat: 0, wood: 0, gold: 0, stone: 0, idle: 0, cycles: 0, found: 0, chosen: 0, paired: 0, round: 0 };
 
   const rand = (a, b) => a + Math.random() * (b - a);
   // Right-skewed wait for the schedule; the HUD owns it so the three modules share one
@@ -104,7 +106,7 @@
   function classify(r, g, b) {
     const mx = Math.max(r, g, b), mn = Math.min(r, g, b), v = mx / 255, d = mx - mn;
     const sat = mx ? d / mx : 0;
-    if (sat < 0.18) return (v >= 0.4 && v <= 0.95) ? 'stone' : null;
+    if (sat < 0.18) return (v >= 0.4 && v <= 0.95) ? 'stone' : (v < 0.2 ? 'idle' : null);
     if (sat < 0.3 || v < 0.4) return null;
     let h;
     if (d === 0) return null;
@@ -117,6 +119,7 @@
     return null;
   }
 
+  const RING_MIN = 120;
   function detect(img) {
     const W = img.width, H = img.height, s = W / innerWidth;
     const ctx = ensureScratch(W, H);
@@ -132,7 +135,7 @@
     }
 
     // One pass over the mask thinned E times (E = 0, 1, 2).
-    function pass(E) {
+    function pass(E, P) {
       let mask = white;
       if (E > 0) {
         // Erosion separates bubbles that touch, so each pass gets a thinner mask.
@@ -176,7 +179,7 @@
         if (E === 0 && w >= CFG.btnWMin && w <= CFG.btnWMax && hh >= CFG.btnHMin && hh <= CFG.btnHMax && fill > 0.5 && ratio < 0.4) {
           btns.push({ x: (minX + w / 2) / s, y: (minY + hh / 2) / s, w: w / s, h: hh / s }); continue;
         }
-        if (t >= (E ? 20 : 40) && w <= CFG.wMax && hh <= CFG.hMax) frags.push({ minX, maxX, minY, maxY, t });
+        if (t >= (E ? 20 : 40) && w <= P.wMax && hh <= P.hMax) frags.push({ minX, maxX, minY, maxY, t });
       }
 
       // Merge fragments (the icon splits the white background) without exceeding the
@@ -193,7 +196,7 @@
           if ((gx <= G && gy <= G) || (ox >= 0.6 * mw && gy <= 28) || (oy >= 0.6 * mh && gx <= 28)) {
             const nminX = Math.min(g.minX, f.minX), nmaxX = Math.max(g.maxX, f.maxX),
                   nminY = Math.min(g.minY, f.minY), nmaxY = Math.max(g.maxY, f.maxY);
-            if (nmaxX - nminX + 1 <= CFG.wMax && nmaxY - nminY + 1 <= CFG.hMax) {
+            if (nmaxX - nminX + 1 <= P.wMax && nmaxY - nminY + 1 <= P.hMax) {
               g.minX = nminX; g.maxX = nmaxX; g.minY = nminY; g.maxY = nmaxY; g.t += f.t; done = true; break;
             }
           }
@@ -211,7 +214,8 @@
           continue;
         }
         const rj = why => rejects.push({ x: cx / s, y: cy / s, w: w / s, h: hh / s, why });
-        if (w < CFG.wMin || w > CFG.wMax || hh < CFG.hMin || hh > CFG.hMax) { if (w >= 20 && hh >= 20) rj('size ' + w + 'x' + hh); continue; }
+        if (w < P.wMin || w > P.wMax || hh < P.hMin || hh > P.hMax) { if (w >= 20 && hh >= 20) rj('size ' + w + 'x' + hh); continue; }
+        if (P.ar && (ratio < P.ar[0] || ratio > P.ar[1])) continue;
         if (fill < 0.12 || fill > 0.92 || ratio < 0.8 || ratio > 1.6) { rj('shape ' + fill.toFixed(2) + '/' + ratio.toFixed(1)); continue; }
 
         // Bubble shape: both top corners (with a 6 px margin) must be white.
@@ -222,16 +226,37 @@
           }
           return false;
         };
-        if (!wh(g.minX + 6, g.minY + 6) || !wh(g.maxX - 6, g.minY + 6)) { rj('corners'); continue; }
+        const topOk = wh(g.minX + 6, g.minY + 6) && wh(g.maxX - 6, g.minY + 6);
+        const botOk = wh(g.minX + 8, g.maxY - 14) && wh(g.maxX - 8, g.maxY - 14);
+        if (!topOk && !botOk) { rj('corners'); continue; }
 
-        const cnt = { meat: 0, wood: 0, gold: 0, stone: 0 };
+        // A real bubble is outlined in black all the way round; wall blocks are not.
+        let ring = 0;
+        for (let k = 1; k <= 4; k++) {
+          for (let x = g.minX; x <= g.maxX; x++) for (const y of [g.minY - k, g.maxY + k]) {
+            if (y < 0 || y >= H) continue; const p = (y * W + x) * 4;
+            if (d[p] < 90 && d[p + 1] < 90 && d[p + 2] < 90) ring++;
+          }
+          for (let y = g.minY; y <= g.maxY; y++) for (const x of [g.minX - k, g.maxX + k]) {
+            if (x < 0 || x >= W) continue; const p = (y * W + x) * 4;
+            if (d[p] < 90 && d[p + 1] < 90 && d[p + 2] < 90) ring++;
+          }
+        }
+        if (globalThis.__ringLog) console.log('ring', Math.round(cx), Math.round(cy), ring);
+        if (ring < 0.4 * 2 * (w + hh)) { rj('outline ' + ring); continue; }
+
+        const cnt = { meat: 0, wood: 0, gold: 0, stone: 0, idle: 0 };
         for (let y = g.minY; y <= g.maxY; y++) for (let x = g.minX; x <= g.maxX; x++) {
           if (white[y * W + x]) continue;
           const p = (y * W + x) * 4, k = classify(d[p], d[p + 1], d[p + 2]);
           if (k) cnt[k]++;
         }
         let best = null, bn = 0;
-        for (const k in cnt) if (cnt[k] > bn) { bn = cnt[k]; best = k; }
+        for (const k in cnt) if (k !== 'idle' && cnt[k] > bn) { bn = cnt[k]; best = k; }
+        // This collector only serves stone, wood and gold buildings: meat bubbles (farms, pens) are left to the meat module.
+        if (best === 'meat' && bn >= CFG.minPx) { rj('meat (ignored)'); continue; }
+        if (bn < CFG.minPx && cnt.idle >= CFG.minPx) { best = 'idle'; bn = cnt.idle; }
+        if (P.nMax && bn > P.nMax) continue;
         if (!best || bn < CFG.minPx) { rj('colour ' + JSON.stringify(cnt)); continue; }
         items.push({ type: best, x: cx / s, y: cy / s, w: w / s, h: hh / s, n: bn });
       }
@@ -239,9 +264,14 @@
     }
 
     let items = [], btns = [], rej = [];
-    for (const E of [0, 1, 2]) {
-      const r = pass(E);
-      if (E === 0) btns = r.btns;
+    // The game zoom changes the bubble size (about 67 px zoomed out, 95 px zoomed in), so
+    // each size profile is tried and the results are merged.
+    const profiles = [{ wMin: CFG.wMin, wMax: CFG.wMax, hMin: CFG.hMin, hMax: CFG.hMax },
+      { wMin: 82, wMax: 114, hMin: 84, hMax: 122 },
+      { wMin: 30, wMax: 54, hMin: 30, hMax: 60, ar: [0.88, 1.15], nMax: 800 }];
+    for (const P of profiles) for (const E of [0, 1, 2]) {
+      const r = pass(E, P);
+      if (E === 0 && P === profiles[0]) btns = r.btns;
       rej.push(...r.rejects);
       for (const it of r.items) if (!items.some(o => Math.hypot(o.x - it.x, o.y - it.y) < it.w * 0.6)) items.push(it);
     }
@@ -264,7 +294,7 @@
       // A 2x2 dialog whose fourth button is covered by the cursor still counts: three
       // buttons in two adjacent rows are a grid, two buttons in one row are not.
       const topRow = dense[0];
-      const botRow = topRow && rows.find(r => r.y > topRow.y && r.y - topRow.y <= 200);
+      const botRow = topRow && rows.find(r => r.y > topRow.y && r.y - topRow.y <= 300);
       if (topRow && botRow && topRow.items.length + botRow.items.length >= 3) {
         const top = topRow.items.slice().sort((a, b) => a.x - b.x);
         const bot = botRow.items.slice().sort((a, b) => a.x - b.x);
@@ -273,7 +303,7 @@
         // synthetic Escape is untrusted and the game may ignore it, so this is the
         // reliable way to dismiss a dialog whose target click did not take.
         const tr = top[top.length - 1] || top[0];
-        const close = tr ? { x: tr.x + tr.w * 1.4, y: tr.y - tr.h * 6.2 } : null;
+        const close = tr ? { x: tr.x + tr.w * 1.4, y: tr.y - tr.h * 8.6 } : null;
         dialog = { target: row[CFG.option % 2] || row[0] || null, btns: grid, close };
       }
     }
@@ -313,7 +343,7 @@
     // Travel time from distance, same speed model as the other modules.
     const from = input.position || { x: innerWidth / 2, y: innerHeight / 2 };
     const dist = Math.hypot(x - from.x, y - from.y);
-    const moveMs = Math.min(700, Math.max(90, Math.round(dist * (0.5 + Math.random() * 0.4))));
+    const moveMs = Math.min(450, Math.max(80, Math.round(dist * (0.3 + Math.random() * 0.3))));
     await input.moveTo(x, y, moveMs);
     // Stop may land while the cursor is still travelling: never click for a dead chain.
     if (alive && !alive()) return false;
@@ -335,7 +365,7 @@
       }
       if (r && r.dialog) return r;
       if (Date.now() >= end) return null;
-      await sleep(350);
+      await sleep(80);
     }
     return null;
   }
@@ -365,9 +395,9 @@
   // (re-located on every try): falling back to the OTHER buttons could commit a
   // 1 h / 4 h / 8 h assignment if the dialog is merely slow to close. The caller owns
   // the assignment counter, because one dialog can cover more than one building.
-  async function chooseTime(alive) {
+  async function chooseTime(alive, first) {
     for (let attempt = 0; attempt < 3 && alive(); attempt++) {
-      const r = attempt === 0 ? await waitForDialog(1500, alive) : await scan();
+      const r = attempt === 0 ? ((first && first.dialog) ? first : await waitForDialog(1500, alive)) : await scan();
       if (!r || !r.dialog) {
         if (attempt > 0) return true;   // it closed after our click
         return false;                   // never opened
@@ -375,15 +405,15 @@
       if (!r.dialog.target) return false;
       // The dialog slides in: its buttons move while it opens, so a click on the
       // position from the first frame can miss. Let it settle and re-locate.
-      await sleep(gap(250, 450));
+      await sleep(gap(60, 140));
       const settled = await scan();
       const target = (settled.dialog && settled.dialog.target) || r.dialog.target;
       await humanClick(target, alive);
       const end = Date.now() + 1800;
       while (alive() && Date.now() < end) {
-        await sleep(300);
+        await sleep(60);
         const r2 = await scan();
-        if (!r2.dialog) return true;
+        if (!r2.dialog) { carry = { r: r2, t: Date.now() }; return true; }
       }
     }
     return false;
@@ -429,6 +459,7 @@
     // Match by distance (<= 15 px) to a known bubble, not by grid cell: a center that drifts
     // a few px across a cell border used to read as "vanished" and inflated the count.
     const known = [];
+    let pre = null;
     const keyOf = it => {
       const k = known.find(q => Math.hypot(q.x - it.x, q.y - it.y) <= 15);
       if (k) return k.id;
@@ -442,7 +473,8 @@
     // skip bubbles that had not rendered yet when the snapshot was taken.
     for (let iter = 0; iter < 400 && alive(); iter++) {
       status = 'scanning';
-      const r = await scan();
+      let r;
+      if (pre && Date.now() - pre.t < 1500 && pre.t >= (window.__SRToolkit?.lastResumeAt || 0)) { r = pre.r; pre = null; } else { pre = null; r = await scan(); }
       if (iter === 0) stats.found = r.items.length;
       if (liveOverlay) {
         if (window.__SRToolkit?.hasOverlay('res')) drawOverlay(r);
@@ -450,22 +482,25 @@
       }
       if (r.dialog) {               // the dialog the click (or the pair) just opened
         status = 'assigning times';
-        if (await chooseTime(alive)) {
+        if (await chooseTime(alive, r)) {
           // One dialog can assign every building selected before it appeared.
           const n = Math.max(1, new Set(selected).size);
           countAssigned(n);
           if (n > 1) stats.paired++;
           for (const k of selected) done.add(k);
           selected = [];
+          window.__srCriticalUntil = 0;
           dialogFails = 0;
           // Let the closing animation finish before the next scan; otherwise the next
           // cycle sees the dialog still up and tries to pick a time that is gone.
-          await sleep(gap(150, 300));
+          await sleep(gap(40, 100));
+          pre = carry; carry = null;
         } else if (++dialogFails >= 3) {
           // Give up on this dialog and clear it, so the next cycle starts on a clean map
           // instead of clicking into the same stale window.
           await closeDialog(r.dialog, alive);
           selected = [];
+          window.__srCriticalUntil = 0;
           lastError = 'cannot pick the gather time (check Calibrate)';
           break;
         }
@@ -482,6 +517,7 @@
         for (const k of vanished) done.add(k);
       }
       selected = selected.filter(k => present.has(k));
+      if (!selected.length) window.__srCriticalUntil = 0;
       // No dialog after the click that should have opened it: the game wants a second
       // click on the SAME bubble (the first only selects the building). Re-click it
       // once before dropping the selection, even when other bubbles are available;
@@ -491,7 +527,7 @@
         if (again) {
           retried.add(selected[0]);
           await sleep(gap(CFG.pairBeatMin, CFG.pairBeatMax));
-          if (await humanClick(again, alive)) { clicked++; await waitForDialog(1500, alive); }
+          if (await humanClick(again, alive)) { clicked++; const w = await waitForDialog(1500, alive); if (w) pre = { r: w, t: Date.now() }; }
           continue;
         }
       }
@@ -516,7 +552,7 @@
             retried.add(selected[0]);
             await sleep(gap(CFG.pairBeatMin, CFG.pairBeatMax));
             if (await humanClick(again, alive)) clicked++;
-            if (await waitForDialog(1500, alive)) continue;
+            { const w = await waitForDialog(1500, alive); if (w) { pre = { r: w, t: Date.now() }; continue; } }
             // Two clicks on the same bubble and still no dialog: charge the attempt so
             // the bubble is dropped after its second failure instead of being retried
             // forever, and start the next scan with a clean selection.
@@ -537,12 +573,14 @@
       await sleep(beat);
       if (await humanClick(it, alive)) {
         stats[it.type]++; clicked++; selected.push(keyOf(it));
+        window.__srCriticalUntil = Date.now() + 12000;   // a dialog is about to open: nobody may pause us now
         // The dialog opens within ~0.3-0.6 s of the click that completes the selection.
         // Scanning once and picking the next bubble before it is up lands that next click
         // INSIDE the dialog (it then "assigns" the wrong building), so wait for it here.
-        if (selected.length >= CFG.pairMax) await waitForDialog(1500, alive);
+        if (selected.length >= CFG.pairMax) { const w = await waitForDialog(1500, alive); if (w) pre = { r: w, t: Date.now() }; }
       }
     }
+    window.__srCriticalUntil = 0;
     if (!alive()) return stats.chosen - chosenBefore;
 
     // One assignment per bubble happened above; this tail only waits for the collection
@@ -570,7 +608,16 @@
     // A scan is already in flight: it owns the chain and reschedules when it ends.
     if (tickBusy) return;
     if (Date.now() >= sessionEndsAt) {
-      stop('session cap reached');
+      if (block < CFG.blocks) {
+        block++;
+        const br = rand(CFG.breakMinMs, CFG.breakMaxMs);
+        sessionEndsAt = Date.now() + br + CFG.blockMs;
+        roundCount = 0; pendingWait = 0; nextRoundAt = 0; stats.round = 0;
+        status = `break ${Math.round(br / 60000)} min, then block ${block}/${CFG.blocks}`;
+        timer = setTimeout(() => tick(loopToken), br);
+        return;
+      }
+      stop('session complete');
       return;
     }
     tickBusy = true;
@@ -578,7 +625,9 @@
     try {
       if (document.hidden) status = 'paused (hidden tab)';
       else {
-        const n = await cycle(my);
+        window.__srResActive = true;   // Social waits for the long idle gap between rounds
+        let n;
+        try { n = await cycle(my); } finally { window.__srResActive = false; }
         errStreak = 0;
         if (running) status = n ? `collected ${n}` : 'waiting for resources';
       }
@@ -615,7 +664,7 @@
 
   function start() {
     if (running) return;
-    running = true;
+    running = true; window.__srOwner = 'res';
     lastError = '';
     errStreak = 0;
     assignFails = 0;
@@ -624,14 +673,14 @@
     roundCount = 0; pendingWait = 0; nextRoundAt = 0; stats.round = 0;
     status = 'starting';
     const my = ++loopToken;
-    const cap = CFG.sessionMinMs + Math.random() * (CFG.sessionMaxMs - CFG.sessionMinMs);
-    sessionEndsAt = Date.now() + cap;
+    block = 1;
+    sessionEndsAt = Date.now() + CFG.blockMs;
     window.__SRToolkit?.show(true);
     tick(my);
   }
 
   function stop(msg) {
-    running = false;
+    running = false; if (window.__srOwner === 'res') window.__srOwner = null; window.__srResActive = false;
     loopToken++; // invalidate any scan that is already queued
     clearTimeout(timer);
     timer = null;
@@ -657,7 +706,7 @@
     g.strokeRect(CFG.mLeft * innerWidth, CFG.mTop * innerHeight,
       innerWidth * (1 - CFG.mLeft - CFG.mRight), innerHeight * (1 - CFG.mTop - CFG.mBottom));
 
-    const col = { meat: '#f44', wood: '#a63', gold: '#fc0', stone: '#aaa' };
+    const col = { meat: '#f44', wood: '#a63', gold: '#fc0', stone: '#aaa', idle: '#8cf' };
     const tag = (x, y, txt, c) => {
       g.fillStyle = 'rgba(0,0,0,.75)';
       g.fillRect(x, y - 15, 54, 14);
@@ -772,7 +821,7 @@
       const base = `${stats.meat + stats.wood + stats.gold + stats.stone} picked · ${stats.chosen} timed`;
       if (running) {
         const leftMin = Math.max(0, Math.ceil((sessionEndsAt - Date.now()) / 60000));
-        return { running, text: `${base} · ${leftMin}m` };
+        return { running, text: `${base} · B${block}/${CFG.blocks} · ${leftMin}m` };
       }
       return { running, text: status === 'idle' ? base : `${base} · ${status}` };
     },
@@ -805,7 +854,8 @@
     if (resConfig && typeof resConfig === 'object') Object.assign(CFG, resConfig);
     if (!resAutoStart) return;
     let tries = 0;
-    const arm = () => { if (hasCanvas()) start(); else if (++tries < 60) setTimeout(arm, 500); };
+    const go = () => { if (running) return; if (window.__srOwner) setTimeout(go, 5000); else start(); };
+    const arm = () => { if (hasCanvas()) { const delay = 3 * 60000 + Math.random() * 4 * 60000; status = 'autostart in ' + Math.round(delay / 60000) + ' min'; setTimeout(go, delay); } else if (++tries < 60) setTimeout(arm, 500); };
     arm();
   });
 

@@ -2,7 +2,7 @@
 // stop mid-flight and resume. The detector itself is pinned by the golden file; this
 // covers the loop and the controls around it.
 const shim = require('./shim.cjs');
-const { base, rect } = require('./frames.cjs');
+const { base, rect, resBubble } = require('./frames.cjs');
 
 const W = 1600, H = 900;
 let clicks = 0;
@@ -20,20 +20,18 @@ function frame(n, y0) {
   const { d } = base(W, H, 11);
   for (let k = 0; k < n; k++) {
     const x = 60 + k * 120;
-    rect(d, W, x, y0, 30, 30, 245, 245, 245);
-    rect(d, W, x + 9, y0 + 9, 12, 12, 190, 45, 40);
+    resBubble(d, W, x, y0, 64, 68, 'gold');
   }
   return { w: W, h: H, data: d };
 }
 
 function multiFrame() {
   const { d } = base(W, H, 11);
-  [[60, 200], [180, 200]].forEach(([x, y]) => {
-    rect(d, W, x, y, 30, 30, 245, 245, 245);
-    rect(d, W, x + 9, y + 9, 12, 12, 190, 45, 40);
-  });
-  rect(d, W, 400, 300, 44, 44, 250, 250, 250);
-  rect(d, W, 414, 314, 12, 12, 220, 190, 40);
+  // Two collectable bubbles plus one meat bubble the resource collector must ignore
+  // (the meat module owns those).
+  resBubble(d, W, 200, 200, 64, 68, 'wood');
+  resBubble(d, W, 320, 200, 64, 68, 'stone');
+  resBubble(d, W, 460, 300, 64, 68, 'meat');
   return { w: W, h: H, data: d };
 }
 
@@ -42,10 +40,7 @@ const GOLD_SPOTS = [[260, 220], [520, 220], [780, 220], [1040, 300], [1040, 180]
 
 function goldFrame(n) {
   const { d } = base(W, H, 12);
-  GOLD_SPOTS.slice(0, n).forEach(([x, y]) => {
-    rect(d, W, x, y, 40, 40, 250, 250, 250);
-    rect(d, W, x + 14, y + 14, 12, 12, 220, 190, 40);
-  });
+  GOLD_SPOTS.slice(0, n).forEach(([x, y]) => resBubble(d, W, x, y, 64, 68, 'gold'));
   return { w: W, h: H, data: d };
 }
 

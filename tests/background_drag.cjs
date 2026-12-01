@@ -23,6 +23,7 @@ function load(failOn) {
     runtime: {
       get lastError() { const e = pending; pending = null; return e; },
       onMessage: { addListener: (f) => { listener = f; } },
+      onInstalled: { addListener() {} },
       sendMessage: () => Promise.resolve(),
     },
     debugger: {

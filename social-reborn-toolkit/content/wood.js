@@ -5,27 +5,27 @@
   'use strict';
 
   const CFG = {
-    intMin: 2600, intMax: 3600,   // ms between marks
+    intMin: 1600, intMax: 2400,   // ms between marks
     cutTime: 7000,                // ms to cut one tree
     noCutWindowMs: 45000,         // no clicked tree has fallen for this long = villager is dead/busy
     maxQueue: 5,                  // queue cap (do not mark when full)
     rMin: 150, rGap: 40, gbGap: 15, // trunk color: R>=rMin, R-G>=rGap, G-B>=gbGap
-    minTrunk: 3, maxTrunk: 60,    // trunk size (screenshot px)
+    minTrunk: 3, maxTrunk: 300,    // trunk size (screenshot px)
     foreignMax: 0.15, canopyMin: 0.5, // isolation: max % non-green around / min % green canopy above
     lightG: 190, lightMin: 0.12,  // tree canopy has bright lime highlights (G>=lightG) that grass, fields and roofs lack
     clickOffsetY: -4,             // move the click up toward the canopy
     jitter: 2,
     nearestTiePx: 15,             // trees within this much of the nearest one are an even walk
-    mTop: 90, mBottom: 150, mLeft: 90, mRight: 100, // excluded UI zones (CSS px)
+    mTop: 70, mBottom: 100, mLeft: 90, mRight: 100, // excluded UI zones (CSS px)
     // Hard session cap: the cutter stops itself after a random 20-30 minutes.
     sessionMinMs: 20 * 60 * 1000,
     sessionMaxMs: 30 * 60 * 1000,
     // Auto-pan: when the view has no trees left and the queue is empty, drag the map one
     // step along a serpentine route (rows left<->right, then down/up) and rescan.
     autoPan: true,
-    panFrac: 0.55,                // step = this fraction of the usable view
-    panMinMs: 600, panMaxMs: 1000,
-    panSettleMs: 700,             // wait after a drag before rescanning
+    panFrac: 0.7,                 // step = this fraction of the usable view
+    panMinMs: 450, panMaxMs: 800,
+    panSettleMs: 500,             // wait after a drag before rescanning
     edgeDiff: 4                   // mean luminance change (0-255) below which a pan did not move the map
   };
 
@@ -135,14 +135,16 @@
       if (t < CFG.minTrunk || t > CFG.maxTrunk) continue;
       const cx = Math.round(sx / t), cy = Math.round(sy / t);
       const id = t * 100000 + st;
+      // Trees grow with the game zoom: scale the look-around windows with the trunk size.
+      const k = Math.min(3, Math.max(1, Math.sqrt(t / 30)));
       for (let k = 0; k < t; k++) o[q[k]] = id;
       let foreign = 0, n = 0, cg = 0, cn = 0, cl = 0;
-      for (let y = Math.max(0, cy - 14); y <= Math.min(H - 1, cy + 2); y++)
-        for (let x = Math.max(0, cx - 9); x <= Math.min(W - 1, cx + 9); x++) {
+      for (let y = Math.max(0, Math.round(cy - 14 * k)); y <= Math.min(H - 1, Math.round(cy + 2 * k)); y++)
+        for (let x = Math.max(0, Math.round(cx - 9 * k)); x <= Math.min(W - 1, Math.round(cx + 9 * k)); x++) {
           const i = y * W + x;
           if (o[i] === id) continue;
           n++; if (!(f[i] & 2)) foreign++;
-          if (y <= cy - 3 && Math.abs(x - cx) <= 6) { cn++; if (f[i] & 2) cg++; if (f[i] & 8) cl++; }
+          if (y <= cy - 3 * k && Math.abs(x - cx) <= 6 * k) { cn++; if (f[i] & 2) cg++; if (f[i] & 8) cl++; }
         }
       // Clear the markers instead of memsetting the whole array: q[0..t) still holds
       // this trunk's pixels, so no stale id can leak into the next scan.
@@ -368,7 +370,7 @@
 
   function start() {
     if (running) return;
-    running = true;
+    running = true; window.__srOwner = 'wood';
     lastError = '';
     errStreak = 0;
     pendingCut = []; recent = []; finish = []; falls.length = 0;
@@ -383,7 +385,7 @@
   }
 
   function stop(msg) {
-    running = false; loopToken++; clearTimeout(timer); timer = null; status = msg || 'idle';
+    running = false; if (window.__srOwner === 'wood') window.__srOwner = null; loopToken++; clearTimeout(timer); timer = null; status = msg || 'idle';
     // Deliberately NOT detaching the debugger here: detaching hides Chrome's
     // "started debugging this browser" infobar, which resizes the viewport and
     // shifts every coordinate we already measured.
@@ -488,7 +490,8 @@
   chrome.storage.local.get(['woodAutoStart'], ({ woodAutoStart }) => {
     if (!woodAutoStart) return;
     let tries = 0;
-    const arm = () => { if (hasCanvas()) start(); else if (++tries < 60) setTimeout(arm, 500); };
+    const go = () => { if (running) return; if (window.__srOwner) setTimeout(go, 5000); else start(); };
+    const arm = () => { if (hasCanvas()) { const delay = 3 * 60000 + Math.random() * 4 * 60000; status = 'autostart in ' + Math.round(delay / 60000) + ' min'; setTimeout(go, delay); } else if (++tries < 60) setTimeout(arm, 500); };
     arm();
   });
 

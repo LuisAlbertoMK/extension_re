@@ -55,10 +55,11 @@ let resOptionFilled = false;
 let meatModeFilled = false;
 
 async function refresh() {
-  const [meat, wood, res] = await Promise.all([
+  const [meat, wood, res, soc] = await Promise.all([
     send({ type: 'MEAT_STATUS' }),
     send({ type: 'WOOD_STATUS' }),
-    send({ type: 'RES_STATUS' })
+    send({ type: 'RES_STATUS' }),
+    send({ type: 'SOC_STATUS' })
   ]);
 
   const meatOk = paint('meat', meat, 'Stop', 'Start', (r) => {
@@ -94,6 +95,16 @@ async function refresh() {
     return `${s.meat}🥩 ${s.wood}🪵 ${s.gold}🪙 ${s.stone}🪨 · ${s.chosen} timed${round}${capErr(r)}`;
   });
 
+  const socOk = paint('soc', soc, 'Stop', 'Start', (r) => {
+    if (r.error) return String(r.error);
+    const base = `${r.stats.accepted} accepted · ${r.stats.helped} helped`;
+    if (r.running && r.nextHelpAt && r.nextHelpAt > Date.now()) {
+      const min = Math.max(1, Math.ceil((r.nextHelpAt - Date.now()) / 60000));
+      return `${base} · next check ${min}m`;
+    }
+    return r.status && r.status !== 'idle' && r.status !== 'running' ? `${base} · ${r.status}` : base;
+  });
+
   if (res && !resOptionFilled) {
     $('resOption').value = String(res.cfg.option);
     resOptionFilled = true;
@@ -104,7 +115,7 @@ async function refresh() {
     meatModeFilled = true;
   }
 
-  $('foot').textContent = meatOk || woodOk || resOk
+  $('foot').textContent = meatOk || woodOk || resOk || socOk
     ? 'Ctrl+Shift+Y toggles the HUD in fullscreen'
     : 'open the game tab and reload the page';
 }
@@ -116,6 +127,11 @@ $('meatToggle').addEventListener('click', async () => {
 
 $('woodToggle').addEventListener('click', async () => {
   await send({ type: 'WOOD_TOGGLE' });
+  refresh();
+});
+
+$('socToggle').addEventListener('click', async () => {
+  await send({ type: 'SOC_TOGGLE' });
   refresh();
 });
 
@@ -272,7 +288,7 @@ formatBtn.addEventListener('click', async () => {
 
 // Autostart: the content scripts read these keys when the page loads, and until now
 // there was no way to change them without editing the extension's storage by hand.
-const AUTOSTART = { meatAuto: 'meatAutoStart', woodAuto: 'woodAutoStart', resAuto: 'resAutoStart' };
+const AUTOSTART = { meatAuto: 'meatAutoStart', woodAuto: 'woodAutoStart', resAuto: 'resAutoStart', socAuto: 'socAutoStart' };
 
 chrome.storage.local.get(Object.values(AUTOSTART), (saved) => {
   for (const [id, key] of Object.entries(AUTOSTART)) $(id).checked = !!saved[key];

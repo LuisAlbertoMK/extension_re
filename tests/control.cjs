@@ -5,7 +5,7 @@
 // stale tail schedules a second chain next to the one the new Start created, so the
 // module runs at double cadence and Stop can no longer kill the extra chain.
 const shim = require('./shim.cjs');
-const { base, rect } = require('./frames.cjs');
+const { base, meatBubble } = require('./frames.cjs');
 
 let gates = [];
 let captureCalls = 0;
@@ -18,8 +18,7 @@ function frame(n, y0) {
   const { d } = base(w, h, 11);
   for (let k = 0; k < n; k++) {
     const x = 60 + k * 120;
-    rect(d, w, x, y0, 30, 30, 245, 245, 245);
-    rect(d, w, x + 9, y0 + 9, 12, 12, 190, 45, 40);
+    meatBubble(d, w, x, y0);
   }
   return { w, h, data: d };
 }

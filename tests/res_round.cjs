@@ -15,8 +15,8 @@ function assert(cond, msg) {
 const MIN = 60 * 1000;
 
 assert(T.CFG.batch === 16, `a round is 16 assignments (${T.CFG.batch})`);
-assert(T.CFG.batchMin === 6 * MIN && T.CFG.batchMax === 7 * MIN,
-  `the pause is 6-7 minutes (${T.CFG.batchMin}-${T.CFG.batchMax} ms)`);
+assert(T.CFG.batchMin === 5 * MIN + 20000 && T.CFG.batchMax === 6 * MIN,
+  `the pause is 5:20-6 minutes (${T.CFG.batchMin}-${T.CFG.batchMax} ms)`);
 
 // Half a round: no long pause yet.
 for (let i = 0; i < 8; i++) T.countAssigned(1);
@@ -27,7 +27,7 @@ assert(T.roundWait() === 0, 'a half-finished round keeps the short gap');
 // Finish it: the next wait is the long one, and the round restarts.
 for (let i = 0; i < 8; i++) T.countAssigned(1);
 const wait = T.roundWait();
-assert(wait >= 6 * MIN && wait <= 7 * MIN, `a full round waits 6-7 minutes (${Math.round(wait / 1000)}s)`);
+assert(wait >= 5 * MIN + 20000 && wait <= 6 * MIN, `a full round waits 5:20-6 minutes (${Math.round(wait / 1000)}s)`);
 assert(T.dbg().roundCount === 0, 'the next round starts at zero');
 assert(T.stats.round === 0, 'the popup counter resets with it');
 assert(T.dbg().nextRoundAt > Date.now(), 'the next round has a wake-up time');

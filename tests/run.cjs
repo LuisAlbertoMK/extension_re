@@ -2,17 +2,15 @@
 // after an intentional threshold change, then `node tests/run.cjs` to verify.
 const shim = require('./shim.cjs');
 const { path, fs } = shim;
-const { base, rect } = require('./frames.cjs');
+const { base, rect, meatBubble, resBubble } = require('./frames.cjs');
 const GOLD = path.join(__dirname, 'golden.json');
 
 function meatFrame(w, h, seed) {
   const { d, r } = base(w, h, seed);
   for (let k = 0; k < 6; k++) {
-    const bs = 24 + Math.floor(r() * 20);
+    const bw = 44 + Math.floor(r() * 5), bh = 46 + Math.floor(r() * 5);
     const x = 40 + Math.floor(r() * (w - 120)), y = 40 + Math.floor(r() * (h - 120));
-    rect(d, w, x, y, bs, bs, 245, 245, 245);
-    const n = Math.max(8, Math.floor(bs * 0.55));
-    rect(d, w, x + ((bs - n) >> 1), y + ((bs - n) >> 1), n, n, 190, 45, 40);
+    meatBubble(d, w, x, y, bw, bh);
   }
   rect(d, w, 300, 50, 400, 8, 252, 252, 252);
   return { w, h, data: d };
@@ -34,13 +32,11 @@ function woodFrame(w, h, seed) {
 
 function resFrame(w, h, seed) {
   const { d, r } = base(w, h, seed);
-  const cols = [[220, 40, 40], [150, 95, 45], [220, 190, 40], [150, 150, 150]];
+  const types = ['wood', 'gold', 'stone', 'meat'];
   for (let k = 0; k < 8; k++) {
-    const bw = 32 + Math.floor(r() * 26), bh = 32 + Math.floor(r() * 26);
+    const bw = 60 + Math.floor(r() * 20), bh = 64 + Math.floor(r() * 20);
     const x = 140 + Math.floor(r() * (w - 300)), y = 160 + Math.floor(r() * (h - 340));
-    rect(d, w, x, y, bw, bh, 250, 250, 250);
-    const c = cols[k % 4];
-    rect(d, w, x + ((bw - 12) >> 1), y + ((bh - 12) >> 1), 12, 12, c[0], c[1], c[2]);
+    resBubble(d, w, x, y, bw, bh, types[k % 4]);
   }
   return { w, h, data: d };
 }
