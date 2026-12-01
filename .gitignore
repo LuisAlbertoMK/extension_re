@@ -7,3 +7,7 @@
 # downloaded game assets (tools/fetch-assets.cjs)
 game-assets/
 urls.json
+
+# local darts analysis dumps
+darts-api.json
+darts-code.txt
