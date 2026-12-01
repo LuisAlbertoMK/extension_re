@@ -281,20 +281,23 @@
         if (bn < CFG.minPx && cnt.idle >= CFG.minPx) { best = 'idle'; bn = cnt.idle; }
         if (P.nMax && bn > P.nMax) continue;
         if (!best || bn < CFG.minPx) { rj('colour ' + JSON.stringify(cnt)); continue; }
-        // The resource icon is a solid blob in the middle of the card; an idle building
-        // shows a thin "Zz" instead. Both are collectable (assigning a worker is the
-        // point), so this only decides the LABEL, never whether to click.
+        // The resource icon is a solid blob in the middle of the card. Two other things look
+        // similar at a glance: an idle building draws a thin "Zz" (a dozen dark pixels) and
+        // a mine draws a solid DARK icon (a few hundred). Measuring the dark area tells them
+        // apart; guessing from the grey pixels labelled a mine as "idle" and vice versa.
         const midW = Math.max(4, Math.round(w * 0.5)), midH = Math.max(4, Math.round(hh * 0.5));
         const midX = g.minX + ((w - midW) >> 1), midY = g.minY + ((hh - midH) >> 1);
-        let midBest = 0;
+        let midBest = 0, midDark = 0;
         for (let y = midY; y < midY + midH; y++) {
           for (let x = midX; x < midX + midW; x++) {
             if (white[y * W + x]) continue;
             const p = (y * W + x) * 4;
+            if (d[p] < 70 && d[p + 1] < 70 && d[p + 2] < 70) { midDark++; continue; }
             if (classify(d[p], d[p + 1], d[p + 2]) === best) midBest++;
           }
         }
-        if (midBest < midW * midH * 0.25) best = 'idle';
+        const midArea = midW * midH;
+        if (midBest < midArea * 0.25) best = midDark >= midArea * 0.12 ? 'dark' : 'idle';
         items.push({ type: best, x: cx / s, y: cy / s, w: w / s, h: hh / s, n: bn });
       }
       return { items, btns, rejects };
@@ -632,6 +635,9 @@
         selected = [];
       }
       const pool = r.items.filter(x => {
+        // An idle card has no resource icon drawn in the middle: it is a building we are
+        // not here for, so it is detected (and drawn) but never clicked.
+        if (x.type === 'idle') return false;
         const k = keyOf(x);
         return !done.has(k) && !selected.includes(k) && (tries.get(k) || 0) < 2;
       });
@@ -900,7 +906,7 @@
     g.strokeRect(CFG.mLeft * innerWidth, CFG.mTop * innerHeight,
       innerWidth * (1 - CFG.mLeft - CFG.mRight), innerHeight * (1 - CFG.mTop - CFG.mBottom));
 
-    const col = { meat: '#f44', wood: '#a63', gold: '#fc0', stone: '#aaa', idle: '#8cf' };
+    const col = { meat: '#f44', wood: '#a63', gold: '#fc0', stone: '#aaa', dark: '#b7f', idle: '#8cf' };
     // The plate is sized to the text: a fixed 54 px box clipped "meat (ignored)" and every
     // reject reason, so the overlay could not be read at the exact moment it is needed.
     const tag = (x, y, txt, c) => {
@@ -1047,7 +1053,7 @@
     id: 'res',
     label: 'Res',
     getStatus() {
-      const base = `${stats.meat + stats.wood + stats.gold + stats.stone} picked · ${stats.chosen} timed`;
+      const base = `${stats.meat + stats.wood + stats.gold + stats.stone + stats.dark} picked · ${stats.chosen} timed`;
       if (running) {
         const left = window.__SRToolkit?.fmtLeft
           ? window.__SRToolkit.fmtLeft(sessionEndsAt - Date.now())
