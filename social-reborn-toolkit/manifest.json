@@ -8,7 +8,7 @@
   "host_permissions": ["https://empires.socialreborn.com/*"],
   "content_scripts": [{
     "matches": ["https://empires.socialreborn.com/*"],
-    "js": ["content/hud.js", "content/social-templates.js", "content/social-detect.js", "content/meat.js", "content/wood.js", "content/resources.js", "content/social.js"],
+    "js": ["content/hud.js", "content/social-templates.js", "content/social-detect.js", "content/meat.js", "content/wood.js", "content/resources.js", "content/social.js", "content/darts.js"],
     "run_at": "document_idle",
     "all_frames": true
   }],

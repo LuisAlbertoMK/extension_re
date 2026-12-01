@@ -303,3 +303,16 @@ $('woodPan').addEventListener('change', (e) => chrome.storage.local.set({ woodAu
 
 setInterval(refresh, 1000);
 refresh();
+
+// Darts is read-only and its board is weekly: fetched once per popup open, not on the
+// 1 s refresh (that would hammer the API).
+(async () => {
+  const list = $('dartsList');
+  if (!list) return;
+  const r = await send({ type: 'DARTS_INFO' });
+  if (!r) { list.textContent = 'abrí el juego y recargá la pestaña'; return; }
+  if (r.error) { list.textContent = r.error; return; }
+  list.innerHTML = r.picks.map((p) =>
+    `<div><b>${p.row},${p.col}</b> · ${p.item} · ${p.rarity}${p.done ? ' ✓' : ''}</div>`
+  ).join('') + `<div style="margin-top:4px;color:#8b8ba3">extra ${r.extraItem}${r.extraReady ? ' · listo' : ''}</div>`;
+})();
