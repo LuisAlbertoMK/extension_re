@@ -69,6 +69,9 @@
     // Bounding box size of the white box. The measured real bubble is a 45x47 card with a
     // ~22 px red blob; 16 keeps a zoomed-out card detectable without admitting noise.
     minBoxSize: 16,
+    // Ceiling for the card: the measured card is 45x47 at 1318 px wide, and 50 covers a
+    // slightly closer zoom while still rejecting the bigger white UI panels that a far-in
+    // zoom would otherwise turn into fake bubbles.
     maxBoxSize: 50,
     // Minimum red pixels inside the box
     minRedPixelsInside: 300,
@@ -300,7 +303,10 @@
             const minRed = Math.max(60,
               Math.min(CONFIG.minRedPixelsInside, Math.round(boxW * boxH * 0.15)));
             if (redInside < minRed) { rej.redLow++; continue; }
-            if (redInside > CONFIG.maxRedPixelsInside) { rej.redHigh++; continue; }
+    // The red blob scales with the card, so the ceiling scales too - but only above the
+    // calibrated size: a half-filled card is still too red at any size.
+    const maxRed = Math.max(CONFIG.maxRedPixelsInside, Math.round(boxW * boxH * 0.5));
+            if (redInside > maxRed) { rej.redHigh++; continue; }
 
             // The bounding box border must be mostly white
             let borderWhite = 0;

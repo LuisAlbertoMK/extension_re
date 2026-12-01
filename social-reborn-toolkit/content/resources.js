@@ -293,6 +293,7 @@
     // the results merged: default (small/medium), medium (older 1600 px fixtures), zoomed
     // in (~95 px). Real frames at 1318 px land in the default profile at 45x47.
     const profiles = [{ wMin: CFG.wMin, wMax: CFG.wMax, hMin: CFG.hMin, hMax: CFG.hMax },
+      { wMin: 24, wMax: 35, hMin: 22, hMax: 37 },
       { wMin: 59, wMax: 86, hMin: 57, hMax: 90 },
       { wMin: 82, wMax: 114, hMin: 84, hMax: 122 }];
     for (const P of profiles) for (const E of [0, 1, 2]) {

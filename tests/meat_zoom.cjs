@@ -1,6 +1,7 @@
 // The game canvas scales with the window, so the same bubble is smaller at a smaller
-// viewport. The old detector used a flat 300 red pixels and a 20 px box, which rejected
-// anything below the measured 45x47 card. This pins the scaled thresholds.
+// viewport and bigger when zoomed in. The card is the bounding box (45x47 measured at
+// 1318 px wide), so the detector has to accept everything from a zoomed-out 30 px card up
+// to the 50 px ceiling.
 const shim = require('./shim.cjs');
 const { base, card, rect } = require('./frames.cjs');
 
@@ -43,14 +44,14 @@ function assert(c, m) {
 (async () => {
   const w = 1600, h = 900;
   const { d } = base(w, h, 11);
-  const sizes = [46, 38, 30];
+  const sizes = [46, 38, 30, 50];
   sizes.forEach((s, k) => bubbleAt(d, w, 100 + k * 160, 200, s));
   shim.CUR = { w, h, data: d };
 
   clicks = 0;
   T.setRunning(true); T.setDeadline(60000);
   await T.collectCycle();
-  assert(clicks === 3, `every scaled card is collected (${clicks}/3 at sizes ${sizes.join(',')})`);
+  assert(clicks === sizes.length, `every scaled card is collected (${clicks}/${sizes.length} at sizes ${sizes.join(',')})`);
 
   // A blob far below the smallest card is still noise.
   const noise = base(w, h, 12);

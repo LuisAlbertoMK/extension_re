@@ -135,7 +135,10 @@ async function refresh() {
     $('resOption').value = String(res.cfg.option);
   }
 
-  if (res && res.cfg && res.cfg.totalMs) $('res_hours').value = res.cfg.totalMs / 3600000;
+  // Never fight the user's typing: the 1 s repaint would reset the field mid-edit.
+  if (res && res.cfg && res.cfg.totalMs && document.activeElement !== $('res_hours')) {
+    $('res_hours').value = res.cfg.totalMs / 3600000;
+  }
 
   if (meat && !meatModeFilled) {
     $('meatMode').value = meat.cfg.collectMode || 'click';
