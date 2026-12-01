@@ -65,7 +65,8 @@ function calNote(k, r, unit) {
   else if (r.error) notes[k] = { text: String(r.error).replace(/^Error:\s*/, ''), until: Date.now() + 12000 };
   else notes[k] = { text: `calibrated: ${r.n} ${unit}`, until: Date.now() + 6500 };
 }
-let resOptionFilled = false;
+// Until the user touches the select, every refresh copies the module's value into it.
+let resOptionTouched = false;
 let meatModeFilled = false;
 
 async function refresh() {
@@ -119,9 +120,10 @@ async function refresh() {
     return r.status && r.status !== 'idle' && r.status !== 'running' ? `${base} · ${r.status}` : base;
   });
 
-  if (res && !resOptionFilled) {
+  if (res && res.cfg && res.cfg.option !== undefined && !resOptionTouched) {
+    // Follow the module instead of a one-time fill: a select that shows 5 min while the
+    // content script still holds 1 h is exactly how the wrong duration gets assigned.
     $('resOption').value = String(res.cfg.option);
-    resOptionFilled = true;
   }
 
   if (res && res.cfg && res.cfg.totalMs) $('res_hours').value = res.cfg.totalMs / 3600000;
@@ -189,6 +191,7 @@ $('resCal').addEventListener('click', async () => {
 // Gather-time choice for the resource bubbles. Without this the module kept its
 // default (0 = 5 min) no matter what the popup showed.
 $('resOption').addEventListener('change', async (e) => {
+  resOptionTouched = true;
   await send({ type: 'RES_CONFIG', config: { option: Number(e.target.value) } });
 });
 

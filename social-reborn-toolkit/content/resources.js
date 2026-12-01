@@ -322,12 +322,23 @@
         const top = topRow.items.slice().sort((a, b) => a.x - b.x);
         const bot = botRow.items.slice().sort((a, b) => a.x - b.x);
         const row = CFG.option >= 2 ? bot : top;
+        // The mapping is by column, not by index: a row can lose a button under the
+        // cursor, so the target is "the button at the left/right column". If that column
+        // has no button in the chosen row the grid is unreadable and the click is
+        // refused - guessing here commits 1 h when 5 min was asked for.
+        const xs = [...top, ...bot].map(b => b.x);
+        const colX = CFG.option % 2 === 0 ? Math.min(...xs) : Math.max(...xs);
+        const hit = row.filter(b => Math.abs(b.x - colX) <= 60).sort((a, b) => a.x - b.x)[0] || null;
+        const clear = !!hit && top.length <= 2 && bot.length <= 2;
         // The dialog's own ✕ sits above-right of the top-right "Elegir" button. A
         // synthetic Escape is untrusted and the game may ignore it, so this is the
         // reliable way to dismiss a dialog whose target click did not take.
         const tr = top[top.length - 1] || top[0];
         const close = tr ? { x: tr.x + tr.w * 1.4, y: tr.y - tr.h * 8.6 } : null;
-        dialog = { target: row[CFG.option % 2] || row[0] || null, btns: grid, close };
+        dialog = {
+          target: clear ? hit : null,
+          btns: grid, close, ambiguous: !clear, cols: [top.length, bot.length]
+        };
       }
     }
     rej = rej.filter(r => !items.some(o => Math.hypot(o.x - r.x, o.y - r.y) < r.w * 0.6));
@@ -540,7 +551,9 @@
           await closeDialog(r.dialog, alive);
           selected = [];
           window.__srCriticalUntil = 0;
-          lastError = 'cannot pick the gather time (check Calibrate)';
+          lastError = r.dialog && r.dialog.ambiguous
+            ? `dialog grid unreadable (${(r.dialog.cols || []).join('/')} buttons): refusing to guess the duration`
+            : 'cannot pick the gather time (check Calibrate)';
           break;
         }
         continue;
