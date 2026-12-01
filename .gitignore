@@ -11,3 +11,7 @@ urls.json
 # local darts analysis dumps
 darts-api.json
 darts-code.txt
+
+# in-game frame exports
+sr-*.json
+sr-*.png
