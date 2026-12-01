@@ -9,7 +9,9 @@
   const CFG = {
     cycMin: 3500, cycMax: 5500,        // ms entre ciclos (5-7s tras la ultima asignacion)
     whiteMin: 243,                       // umbral de "blanco" de la burbuja
-    wMin: 56, wMax: 84, hMin: 56, hMax: 88, // tamaño burbuja (px de screenshot)
+    // Real frames measure 45x47 at a 1318 px viewport; the canvas scales with the window,
+    // so the same bubble is ~55 px at 1600. This range is the default profile.
+    wMin: 36, wMax: 58, hMin: 34, hMax: 60, // tamaño burbuja (px de screenshot)
     minPx: 40,                           // píxeles mínimos del color del recurso
     mTop: 0.09, mBottom: 0.14, mLeft: 0.07, mRight: 0.08, // zonas UI excluidas (fracción)
     // The floating resource counter at the bottom center (meat/wood/gold/stone) looks
@@ -266,9 +268,12 @@
     let items = [], btns = [], rej = [];
     // The game zoom changes the bubble size (about 67 px zoomed out, 95 px zoomed in), so
     // each size profile is tried and the results are merged.
+    // The game zoom changes the bubble size, so neighbouring size profiles are tried and
+    // the results merged: default (small/medium), medium (older 1600 px fixtures), zoomed
+    // in (~95 px). Real frames at 1318 px land in the default profile at 45x47.
     const profiles = [{ wMin: CFG.wMin, wMax: CFG.wMax, hMin: CFG.hMin, hMax: CFG.hMax },
-      { wMin: 82, wMax: 114, hMin: 84, hMax: 122 },
-      { wMin: 30, wMax: 54, hMin: 30, hMax: 60, ar: [0.88, 1.15], nMax: 800 }];
+      { wMin: 59, wMax: 86, hMin: 57, hMax: 90 },
+      { wMin: 82, wMax: 114, hMin: 84, hMax: 122 }];
     for (const P of profiles) for (const E of [0, 1, 2]) {
       const r = pass(E, P);
       if (E === 0 && P === profiles[0]) btns = r.btns;

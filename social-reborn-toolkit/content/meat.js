@@ -61,8 +61,9 @@
     maxClicksPerCycle: 60,
     // Thresholds to detect the WHITE BOX of the meat icon
     whiteThreshold: { rMin: 200, gMin: 200, bMin: 200 },
-    // Bounding box size of the white box
-    minBoxSize: 20,
+    // Bounding box size of the white box. The measured real bubble is a 45x47 card with a
+    // ~22 px red blob; 16 keeps a zoomed-out card detectable without admitting noise.
+    minBoxSize: 16,
     maxBoxSize: 50,
     // Minimum red pixels inside the box
     minRedPixelsInside: 300,
@@ -285,7 +286,12 @@
             if (aspect < 0.6 || aspect > 1.7) { rej.aspect++; continue; }
 
             const redInside = countRed(minX, minY, maxX, maxY);
-            if (redInside < CONFIG.minRedPixelsInside) { rej.redLow++; continue; }
+            // The threshold scales with the blob: at the measured 45x47 card it stays 300,
+            // and a zoomed-out 30 px card needs ~140 instead of failing. The floor keeps
+            // noise from passing as a bubble.
+            const minRed = Math.max(60,
+              Math.min(CONFIG.minRedPixelsInside, Math.round(boxW * boxH * 0.15)));
+            if (redInside < minRed) { rej.redLow++; continue; }
             if (redInside > CONFIG.maxRedPixelsInside) { rej.redHigh++; continue; }
 
             // The bounding box border must be mostly white
