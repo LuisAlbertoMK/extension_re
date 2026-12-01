@@ -42,7 +42,16 @@
     // captureVisibleTab allows ~2 calls/second and fails above that. Every capture waits
     // for this floor: the dialog polls used to ask for 2.8-3.3/s, so part of the captures
     // failed and the cycle aborted mid-dialog (the "half the bubbles work" symptom).
-    captureMinMs: 520
+    captureMinMs: 520,
+    // Auto-frame: after a reload the camera is wherever the browser left it. When the
+    // view holds fewer than `frameTarget` bubbles the map is panned in an outward spiral,
+    // right and up first (measured from the reference clips), then the cluster is
+    // centered. Every step is a normal human-speed drag.
+    frameEnabled: true,
+    frameTarget: 6,
+    panFrac: 0.7,                        // step = this fraction of the usable view
+    panMinMs: 450, panMaxMs: 800,
+    panSettleMs: 500                     // wait after a drag before rescanning
   };
 
   let running = false, timer = null, status = 'idle';
@@ -667,6 +676,79 @@
     timer = setTimeout(() => tick(loopToken), untilCap > 0 && delay > untilCap ? untilCap : delay);
   }
 
+  // Drag the map so the view moves by (fx, fy) steps of the usable area. The view moving
+  // right means the cursor travels left, exactly like the wood module's serpentine pan.
+  async function panBy(fx, fy) {
+    const input = window.__SRToolkit?.input;
+    if (!input?.drag) return false;
+    const ux = innerWidth - (CFG.mLeft + CFG.mRight) * innerWidth;
+    const uy = innerHeight - (CFG.mTop + CFG.mBottom) * innerHeight;
+    const cx = innerWidth / 2 + rand(-20, 20);
+    const cy = innerHeight / 2 + rand(-20, 20);
+    const lenX = ux * CFG.panFrac * fx * rand(0.9, 1.1);
+    const lenY = uy * CFG.panFrac * fy * rand(0.9, 1.1);
+    const a = { x: cx + lenX / 2, y: cy + lenY / 2 };
+    const b = { x: cx - lenX / 2, y: cy - lenY / 2 };
+    const N = 14, pts = [];
+    for (let i = 0; i <= N; i++) {
+      const u = i / N, e = u * u * (3 - 2 * u); // ease in/out
+      pts.push({
+        x: Math.round(a.x + (b.x - a.x) * e + (i && i < N ? rand(-2, 2) : 0)),
+        y: Math.round(a.y + (b.y - a.y) * e + (i && i < N ? rand(-2, 2) : 0)),
+        w: 1
+      });
+    }
+    const ok = await input.drag(pts, rand(CFG.panMinMs, CFG.panMaxMs));
+    await sleep(CFG.panSettleMs);
+    return ok;
+  }
+
+  // One step towards putting the middle of the detected bubbles in the middle of the
+  // screen. Skipped when the cluster is already close enough.
+  async function centerOn(items) {
+    const cx = items.reduce((s, i) => s + i.x, 0) / items.length;
+    const cy = items.reduce((s, i) => s + i.y, 0) / items.length;
+    const dx = (cx - innerWidth / 2) / innerWidth;
+    const dy = (cy - innerHeight / 2) / innerHeight;
+    const lim = 0.10; // ~130 px on a 1318 px viewport: not worth a drag
+    if (Math.abs(dx) < lim && Math.abs(dy) < lim) return false;
+    const clamp = (v) => Math.max(-1, Math.min(1, v / CFG.panFrac));
+    return panBy(clamp(dx), clamp(dy));
+  }
+
+  // Called once per start, before the first collection cycle. One capture decides: if the
+  // view already holds enough bubbles nothing moves. Otherwise the map is panned in an
+  // outward ring, right and up first, and the cluster is centered at the end. A dialog or
+  // a dead chain aborts it without touching anything, so it can never block collection.
+  async function frameMap(my) {
+    if (!CFG.frameEnabled) return false;
+    // Without a drag capability there is nothing to frame with, and the extra capture
+    // would only steal a frame from the first collection cycle.
+    if (!window.__SRToolkit?.input?.drag) return false;
+    const alive = () => running && my === loopToken;
+    const need = CFG.frameTarget;
+    let r = null;
+    try { r = await scan(); } catch { /* a failed capture is not a reason to skip the run */ }
+    if (!alive() || (r && r.dialog)) return false;
+    let items = r ? r.items : [];
+    if (items.length >= need) return true;
+
+    // Outward ring over a 3x3 neighbourhood; the first four directions are the ones
+    // measured moving from the base camera to the resource cluster.
+    const steps = [[1, 0], [0, -1], [1, -1], [1, 0], [0, -1], [-1, -1],
+      [-1, 0], [-1, 1], [0, 1], [1, 1], [1, 0], [0, -1]];
+    for (const [sx, sy] of steps) {
+      if (items.length >= need || !alive()) break;
+      if (!(await panBy(sx, sy))) break;
+      if (!alive()) return false;
+      try { r = await scan(); } catch { r = null; }
+      if (!alive() || (r && r.dialog)) return false;
+      items = r ? r.items : [];
+    }
+    if (items.length >= 2) await centerOn(items);
+    return items.length > 0;
+  }
+
   function start() {
     if (running) return;
     running = true; window.__srOwner = 'res';
@@ -681,7 +763,8 @@
     block = 1;
     sessionEndsAt = Date.now() + CFG.blockMs;
     window.__SRToolkit?.show(true);
-    tick(my);
+    // Frame first so the first cycle looks at a full view instead of an empty corner.
+    frameMap(my).catch(() => {}).then(() => { if (running && my === loopToken) tick(my); });
   }
 
   function stop(msg) {
