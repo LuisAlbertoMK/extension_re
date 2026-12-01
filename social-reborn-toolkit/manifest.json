@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Social Reborn Toolkit",
-  "version": "2.17.0",
+  "version": "2.18.0",
   "description": "Meat, wood, resource-bubble and social collection for Social Reborn (WebGL canvas)",
   "minimum_chrome_version": "102",
   "permissions": ["storage", "activeTab", "debugger"],

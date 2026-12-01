@@ -74,7 +74,9 @@ function assert(cond, msg) {
   // --- the tree never falls: the villager is dead or busy -------------------
   frameMode = 'trees'; clicks = 0; scans = 0;
   T.start();
-  await wait(1500);
+  // A cycle now clicks up to three trees with an 80-300 ms gap each, so the alarm needs
+  // a few cycles to fire: a 1.5 s window was tuned for one click per cycle.
+  await wait(4000);
   let d = T.dbg();
   assert(d.running === false, `a villager that never cuts stops the module (running: ${d.running})`);
   assert(/not cutting/.test(d.status), `the reason is reported (${d.status})`);

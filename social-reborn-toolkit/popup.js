@@ -124,6 +124,8 @@ async function refresh() {
     resOptionFilled = true;
   }
 
+  if (res && res.cfg && res.cfg.totalMs) $('res_hours').value = res.cfg.totalMs / 3600000;
+
   if (meat && !meatModeFilled) {
     $('meatMode').value = meat.cfg.collectMode || 'click';
     meatModeFilled = true;
@@ -190,6 +192,13 @@ $('resOption').addEventListener('change', async (e) => {
   await send({ type: 'RES_CONFIG', config: { option: Number(e.target.value) } });
 });
 
+// Session length: 2 h by default, breaks included.
+$('res_hours').addEventListener('change', async (e) => {
+  const h = Math.max(0.5, Math.min(24, Number(e.target.value) || 2));
+  e.target.value = h;
+  await send({ type: 'RES_CONFIG', config: { totalMs: Math.round(h * 3600000) } });
+});
+
 $('meatApply').addEventListener('click', async () => {
   const cfg = {};
   ['minDelay','maxDelay','dragMinDelay','dragMaxDelay','clickDelayMin','clickDelayMax'].forEach(k => {
@@ -202,6 +211,9 @@ $('meatApply').addEventListener('click', async () => {
   if (rounds >= 1) cfg.rounds = Math.min(rounds, 10);
   const pMin = m('meat_pauseMin'), pMax = m('meat_pauseMax');
   if ($('meat_pauseMin').value !== '' && pMin >= 0) { cfg.roundPauseMinMs = pMin; cfg.roundPauseMaxMs = pMax >= pMin ? pMax : pMin; }
+  // Whole session, breaks included: 2 h by default, 4 h really runs 4 h.
+  const totalH = Number($('meat_totalH').value);
+  if (Number.isFinite(totalH) && totalH > 0) cfg.totalMs = Math.round(totalH * 3600000);
   // Only touch the stored plan when the preset selector changed: a plain Apply must
   // not wipe the 25/30 schedule with the flat round range.
   if (planTouched) cfg.roundDurationsMs = (pendingRoundPlan || []).map(min => min * 60000);
@@ -244,6 +256,7 @@ $('meatAdv').addEventListener('toggle', async () => {
   $('meat_rounds').value = c.rounds || 1;
   $('meat_pauseMin').value = Math.round((c.roundPauseMinMs ?? 300000) / 60000);
   $('meat_pauseMax').value = Math.round((c.roundPauseMaxMs ?? 420000) / 60000);
+  $('meat_totalH').value = (c.totalMs ?? 7200000) / 3600000;
 });
 
 $('meatMode').addEventListener('change', async (e) => {

@@ -41,7 +41,8 @@ Test runner: `node tests/all.cjs` (29 files). Golden: `node tests/run.cjs --upda
 - T13 — Wood click bursts: up to 3 trees per cycle (nearest first, never two clicks on the same sprite), queue cap 9, and the "villager is not cutting" window grows one cut time per queued tree. [done bf6df73]
 - T14 — Wood queue 15 by default, adjustable from the popup (1–50, persisted as `woodMaxQueue`). [done]
 - T15 — Remaining time as `min:ss` in the HUD rows and the popup; the last calibration count stays on the calibrate button. [done]
-- T16 — Minimal popup: one compact card per module (dot, name, `min:ss`, toggle, stats, calibrate), with the meat timings and collect mode behind "More options". [done]
+- T16 — Minimal popup: one compact card per module (dot, name, `min:ss`, toggle, stats, calibrate), with the meat timings and collect mode behind "More options". [done b05ae3e]
+- T17 — Session budget: 2 h by default, breaks inside the budget, adjustable in hours (meat and resources). The deadline is absolute, so 4 h really runs 4 h; meat derives its rounds from it and trims the last one, resources keeps starting blocks while a useful one fits. [done]
 
 ## Log
 

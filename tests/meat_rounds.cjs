@@ -19,8 +19,9 @@ function assert(cond, msg) {
 }
 
 assert(T.CFG.rounds === 2, `the default is two rounds (${T.CFG.rounds})`);
-assert(T.CFG.roundPauseMinMs === 5 * MIN && T.CFG.roundPauseMaxMs === 5 * MIN,
-  'the break is exactly 5 min');
+assert(T.CFG.roundPauseMinMs === 3 * MIN && T.CFG.roundPauseMaxMs === 7 * MIN,
+  'the break is the anti-detection 3-7 min');
+assert(T.CFG.totalMs === 120 * MIN, `the default session is 2 h (${T.CFG.totalMs / MIN} min)`);
 
 T.setRound(1);
 T.beginRound();
@@ -44,6 +45,7 @@ assert(near(span, 10 * MIN), `without a plan the session range is used (${Math.r
 // The plan length adds the second round even if rounds was left at 1.
 T.CFG.roundDurationsMs = [25 * MIN, 30 * MIN];
 T.CFG.rounds = 1;
+T.CFG.totalMs = 0;   // without a total budget the round count owns the stop
 T.start();
 T.stop();
 assert(T.getRoundsLeft() === 1, `the plan adds the second round (${T.getRoundsLeft()})`);

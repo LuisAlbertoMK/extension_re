@@ -36,13 +36,18 @@
     // Ignored for a round when roundDurationsMs has an entry for it.
     sessionMinMs: 20 * 60 * 1000,
     sessionMaxMs: 30 * 60 * 1000,
+    // Whole session, breaks included: 2 h by default. The deadline is absolute, so 4 h
+    // really runs 4 h; the rounds are derived from it and the last one is trimmed.
+    totalMs: 2 * 60 * 60 * 1000,
+    // A round shorter than this is not worth starting after a break.
+    minRoundMs: 5 * 60 * 1000,
     // Per-round durations (ms), indexed by round number. Default schedule:
     // 25 min, a 5 min break, then 30 min.
     roundDurationsMs: [25 * 60 * 1000, 30 * 60 * 1000],
     // Rounds: how many sessions run back to back, with a break between them.
     rounds: 2,
-    roundPauseMinMs: 5 * 60 * 1000,
-    roundPauseMaxMs: 5 * 60 * 1000,
+    roundPauseMinMs: 3 * 60 * 1000,
+    roundPauseMaxMs: 7 * 60 * 1000,
     // Anti-bot: delay before the first click. A range, not a constant: a fixed delay
     // before every single run is its own signature.
     preClickDelayMin: 120,
@@ -118,6 +123,7 @@
   let liveOverlay = false; // calibration mode: keep the detection overlay updated each cycle
   let lastTargets = [];    // last detection, used to repaint after a viewport change
   let sessionEndsAt = 0;   // wall-clock deadline for the current run
+  let totalEndsAt = 0;     // wall-clock deadline for the whole session (0 = the rounds rule)
   let sessionStartedAt = 0; // used to drift the drag/click mix across the session
   let roundsLeft = 0;      // extra rounds still to run after the current one
   let breakUntil = 0;      // > now while resting between rounds
@@ -738,6 +744,10 @@
     // Round 1 starts now; the schedule (roundDurationsMs) decides each round's length.
     const planned = Array.isArray(CONFIG.roundDurationsMs) ? CONFIG.roundDurationsMs.length : 0;
     roundsLeft = Math.max(0, Math.floor(Math.max(CONFIG.rounds || 1, planned)) - 1);
+    // With a total budget the deadline owns the stop, so the round count is open-ended:
+    // a 4 h session runs as many rounds as fit instead of the two it used to.
+    totalEndsAt = CONFIG.totalMs > 0 ? Date.now() + CONFIG.totalMs : 0;
+    if (totalEndsAt) roundsLeft = 9999;
     roundNo = 1; breakUntil = 0;
     beginRound();
     window.__SRToolkit?.show(true);
@@ -777,9 +787,11 @@
     const plan = CONFIG.roundDurationsMs;
     const fixed = Array.isArray(plan) ? plan[roundNo - 1] : undefined;
     const lo = CONFIG.sessionMinMs, hi = Math.max(lo, CONFIG.sessionMaxMs);
-    const len = Number.isFinite(fixed) && fixed > 0
+    let len = Number.isFinite(fixed) && fixed > 0
       ? fixed
       : lo + Math.random() * (hi - lo);
+    // The last round is trimmed so the session never runs past its budget.
+    if (totalEndsAt) len = Math.max(0, Math.min(len, totalEndsAt - Date.now()));
     sessionEndsAt = Date.now() + len;
     sessionStartedAt = Date.now();
   }
@@ -787,7 +799,7 @@
   function stop(reason) {
     breakUntil = 0;
     running = false; if (window.__srOwner === 'meat') window.__srOwner = null;
-    if (reason === 'session cap reached') window.__srFinish?.('meat');
+    if (reason === 'session cap reached' || reason === 'session complete') window.__srFinish?.('meat');
     loopToken++; // invalidate any callback that is already queued
     stopReason = reason || '';
     if (window.__meatTimeout) clearTimeout(window.__meatTimeout);
@@ -809,17 +821,19 @@
       return;
     }
     if (!breakUntil && Date.now() >= sessionEndsAt) {
-      if (roundsLeft > 0) {
+      const rest = CONFIG.roundPauseMinMs + Math.random() * Math.max(0, CONFIG.roundPauseMaxMs - CONFIG.roundPauseMinMs);
+      const room = totalEndsAt ? totalEndsAt - Date.now() : Infinity;
+      // A break that leaves no room for a real round is not worth taking: end here.
+      if (roundsLeft > 0 && room - rest >= (totalEndsAt ? CONFIG.minRoundMs : 0)) {
         // Round finished: rest, then start the next one. The timer wakes the loop at the
         // end of the break, which begins the new round with the usual start delay.
         roundsLeft--; roundNo++;
-        const rest = CONFIG.roundPauseMinMs + Math.random() * Math.max(0, CONFIG.roundPauseMaxMs - CONFIG.roundPauseMinMs);
         breakUntil = Date.now() + rest;
         nextCollectionTime = null;
         armTimer(my, rest);
         return;
       }
-      stop('session cap reached');
+      stop('session complete');
       return;
     }
     if (breakUntil) {

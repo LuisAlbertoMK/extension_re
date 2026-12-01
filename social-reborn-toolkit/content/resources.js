@@ -35,8 +35,13 @@
     // time and a long wait risks it closing on its own.
     btnWMin: 60, btnWMax: 160, btnHMin: 12, btnHMax: 40, // botón "Elegir" (px)
     // Hard session cap, same anti-bot model as the meat and wood modules.
+    // Whole session, breaks included: 2 h by default. The deadline is absolute, so
+    // setting 4 h really runs 4 h instead of a couple of blocks and a stop.
+    totalMs: 2 * 60 * 60 * 1000,
     blocks: 2, blockMs: 35 * 60 * 1000,
-    breakMinMs: 2 * 60 * 1000, breakMaxMs: 5 * 60 * 1000,
+    // A block shorter than this is not worth starting: the session just ends.
+    minBlockMs: 5 * 60 * 1000,
+    breakMinMs: 3 * 60 * 1000, breakMaxMs: 7 * 60 * 1000,
     sessionMinMs: 20 * 60 * 1000,
     sessionMaxMs: 30 * 60 * 1000,
     // captureVisibleTab allows ~2 calls/second and fails above that. Every capture waits
@@ -67,6 +72,8 @@
   let assignFails = 0;    // consecutive cycles that queued buildings but assigned none
   let lastError = '';                    // last capture/scan failure, shown in the popup
   let sessionEndsAt = 0, block = 1, carry = null;
+  // Absolute end of the whole session and how many blocks fit in it.
+  let totalEndsAt = 0, blockCount = 1;
   let liveOverlay = false;               // calibration mode: keep the overlay updated
   let lastResult = { items: [], dialog: null, rejects: [] };
   const stats = { meat: 0, wood: 0, gold: 0, stone: 0, idle: 0, cycles: 0, found: 0, chosen: 0, paired: 0, round: 0 };
@@ -619,17 +626,30 @@
     return assigned;   // tick() reports this in the status line
   }
 
+  // How many work blocks fit in the configured session. With no total (0) the block
+  // count is the one the user set; otherwise the breaks are part of the budget.
+  function planBlocks(cfg = CFG) {
+    if (!(cfg.totalMs > 0)) return Math.max(1, Math.floor(cfg.blocks || 1));
+    const per = (cfg.blockMs || 0) + ((cfg.breakMinMs || 0) + (cfg.breakMaxMs || 0)) / 2;
+    return per > 0 ? Math.max(1, Math.round(cfg.totalMs / per)) : 1;
+  }
+
   async function tick(my) {
     if (!running || my !== loopToken) return;
     // A scan is already in flight: it owns the chain and reschedules when it ends.
     if (tickBusy) return;
     if (Date.now() >= sessionEndsAt) {
-      if (block < CFG.blocks) {
+      const room = totalEndsAt ? totalEndsAt - Date.now() : Infinity;
+      const br = rand(CFG.breakMinMs, CFG.breakMaxMs);
+      const nextLen = Math.min(CFG.blockMs, room - br);
+      // A block that would not fit after the break is not started: the session is over.
+      // `blockCount` is only the estimate shown in the UI; the deadline above is what
+      // decides, so a 4 h session really fills 4 h instead of stopping a block early.
+      if (nextLen >= CFG.minBlockMs) {
         block++;
-        const br = rand(CFG.breakMinMs, CFG.breakMaxMs);
-        sessionEndsAt = Date.now() + br + CFG.blockMs;
+        sessionEndsAt = Date.now() + br + nextLen;
         roundCount = 0; pendingWait = 0; nextRoundAt = 0; stats.round = 0;
-        status = `break ${Math.round(br / 60000)} min, then block ${block}/${CFG.blocks}`;
+        status = `break ${Math.round(br / 60000)} min, then block ${block}/${blockCount}`;
         timer = setTimeout(() => tick(loopToken), br);
         return;
       }
@@ -763,7 +783,10 @@
     status = 'starting';
     const my = ++loopToken;
     block = 1;
-    sessionEndsAt = Date.now() + CFG.blockMs;
+    blockCount = planBlocks();
+    totalEndsAt = CFG.totalMs > 0 ? Date.now() + CFG.totalMs : 0;
+    // The first block never runs past the whole-session deadline.
+    sessionEndsAt = Date.now() + Math.min(CFG.blockMs, totalEndsAt ? CFG.totalMs : CFG.blockMs);
     window.__SRToolkit?.show(true);
     // Frame first so the first cycle looks at a full view instead of an empty corner.
     frameMap(my).catch(() => {}).then(() => { if (running && my === loopToken) tick(my); });
@@ -920,7 +943,7 @@
         const left = window.__SRToolkit?.fmtLeft
           ? window.__SRToolkit.fmtLeft(sessionEndsAt - Date.now())
           : `${Math.max(0, Math.ceil((sessionEndsAt - Date.now()) / 60000))}m`;
-        return { running, text: `${base} · B${block}/${CFG.blocks} · ${left}` };
+        return { running, text: `${base} · B${block}/${blockCount} · ${left}` };
       }
       return { running, text: status === 'idle' ? base : `${base} · ${status}` };
     },
