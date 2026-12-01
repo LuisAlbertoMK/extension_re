@@ -9,35 +9,28 @@ que se ejecuta**: después de cada `git checkout` hay que recargar la extensión
 
 | Rama | Contenido | Estado |
 | --- | --- | --- |
-| `main` | Recolector de carne (meat) y de madera (wood). | Estable. Es la que se usa a diario. |
-| `pruebas` | Todo lo de `main` más el recolector de recursos (resources). | El recolector de recursos sigue en prueba. |
+| `main` | Producción: recolectores de carne (meat) y madera (wood), versión 2.14.0. | Solo recibe versiones ya probadas en el juego. |
+| `pruebas` | Desarrollo e integración: meat, wood, resources y social, versión 2.16.0. | Todo cambio nuevo entra acá primero; pendiente de prueba en el juego. |
 
 La ventana de la extensión (popup) muestra la rama al lado de la versión:
-`v2.14.0 (main)` o `v2.15.0 (pruebas)`. Así sabes de un vistazo qué versión está cargada.
+`v2.14.0 (main)` o `v2.16.0 (pruebas)`. Así sabes de un vistazo qué versión está cargada.
 
 ## Reglas
 
-1. Todo cambio del recolector de recursos va **solo** a `pruebas`.
-2. Un arreglo de meat o wood va a `main` y después se pasa a `pruebas` para que las dos
-   ramas no se separen:
+1. Todo cambio (código, tests y docs) va primero a `pruebas`.
+2. `main` no recibe trabajo directo. Una versión pasa a `main` solo cuando la suite está
+   verde y ya se probó en el juego:
 
    ```
    git checkout main
-   git add -A && git commit -m "fix(wood): ..."
+   git merge --no-ff pruebas
    git push origin main
-   git checkout pruebas
-   git merge main
-   git push origin pruebas
    ```
 
-   Ese `git merge main` trae el arreglo y no borra `resources.js`, porque `pruebas` es la
-   rama que lo tiene.
-
-3. **Nunca** ejecutes `git merge pruebas` en `main` mientras resources esté en prueba: ese
-   merge volvería a meter el módulo de recursos en `main`. Para pasar un arreglo puntual,
-   usa `git cherry-pick <commit>`.
-4. Cuando resources esté validado, se copia a `main` con `git cherry-pick` de los commits
-   del módulo, o se acepta el merge y se deja de considerar en prueba.
+3. Las ramas de trabajo puntuales salen de `pruebas` y vuelven a `pruebas`; nunca se
+   fusionan directo en `main`.
+4. Cada release sube la versión en `manifest.json` y `package.json`, y se etiqueta con un
+   tag (`git tag v2.16.0`).
 
 ## Verificación antes de cada push
 
@@ -46,7 +39,7 @@ npm test
 ```
 
 Ejecuta todos los tests de la rama en la que estás y falla si alguno falla. `main` tiene
-menos archivos de test que `pruebas` porque no incluye los de resources.
+menos archivos de test porque no incluye resources ni social.
 
 ## Instalación
 
