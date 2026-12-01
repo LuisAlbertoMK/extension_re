@@ -1,5 +1,5 @@
 const shim = require('./shim.cjs');
-const T = shim.load('darts.js', '{ layout, plan, rarity }', (sb) => {
+const T = shim.load('darts.js', '{ layout, plan, rarity, weekFor }', (sb) => {
   sb.__SRToolkit = { show() {}, register() {}, hasOverlay: () => false };
   sb.document.querySelector = () => ({ width: 1600, height: 900 });
 });
@@ -20,4 +20,11 @@ eq(p.extraReady, false, 'the extra is not ready yet');
 const all = [11, 3, 1, 8, 4, 0];
 eq(T.plan(SEED, WEEK, all).extraReady, true, 'covering the 6 slots makes the extra ready');
 eq(T.plan(SEED, WEEK, all, true).extraReady, false, 'a claimed extra is not offered again');
+const WEEKS = [
+  { id: 33, startDate: '2027-05-31', items: [1], extraItem: 2 },
+  { id: 1, startDate: '2026-10-19', items: [3], extraItem: 4 },
+  { id: 1006, startTs: 1796014800, items: [5], extraItem: 6 },
+];
+eq(T.weekFor(WEEKS, 1796016420).id, 1006, 'a future startDate never wins the current week');
+eq(T.weekFor([WEEKS[0], WEEKS[1]], 1796016420).id, 1, 'startDate alone is parsed');
 process.exitCode = bad ? 1 : 0;

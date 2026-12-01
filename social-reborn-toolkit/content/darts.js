@@ -39,12 +39,23 @@
       extraReady: covered.size === 6 && !gotExtra, shot: taken };
   }
 
-  async function info() {
-    const r = await fetch('/client/api/darts', { credentials: 'include' });
+  // Weeks without `startTs` carry a `startDate` (YYYY-MM-DD, local time); the client
+  // parses it exactly like this, and picking the wrong week shows the wrong prizes.
+  function weekFor(weeks, now) {
+    const ts = (w) => {
+      if (w.startTs) return w.startTs;
+      const p = String(w.startDate || '').split('-').map(Number);
+      return p.length === 3 ? Math.floor(new Date(p[0], p[1] - 1, p[2]).getTime() / 1000) : 0;
+    };
+    let cur = null;
+    for (const w of weeks || []) if (ts(w) > 0 && ts(w) <= now) cur = w;
+    return cur;
+  }
+
+  async function info() {    const r = await fetch('/client/api/darts', { credentials: 'include' });
     if (!r.ok) throw new Error('darts api ' + r.status);
     const d = await r.json(), now = Math.floor(Date.now() / 1000);
-    let week = null;
-    for (const w of d.weeks || []) if ((w.startTs || 0) <= now) week = w;
+    const week = weekFor(d.weeks, now);
     if (!week) throw new Error('no darts week yet');
     return plan(d.darts.dartsRandomSeed, week, d.darts.dartsBalloonsShot || [], d.darts.dartsGotExtra === 1);
   }
@@ -55,5 +66,5 @@
     return true;
   });
 
-  window.__SRDarts = { layout, plan, rarity };
+  window.__SRDarts = { layout, plan, rarity, weekFor };
 })();
