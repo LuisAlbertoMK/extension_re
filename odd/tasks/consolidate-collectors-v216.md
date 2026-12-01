@@ -1,7 +1,7 @@
 # Consolidate collectors v17–v21 into one tested release
 
 Branch: `pruebas` (dev/integration). `main` = production, untouched until tested.
-Test runner: `node tests/all.cjs` (25 files). Golden: `node tests/run.cjs --update`.
+Test runner: `node tests/all.cjs` (29 files). Golden: `node tests/run.cjs --update`.
 
 ## Specs
 
@@ -34,7 +34,10 @@ Test runner: `node tests/all.cjs` (25 files). Golden: `node tests/run.cjs --upda
 - T6 — Autostart: move camera to ideal collection coordinates. [pending]
 - T7 — Branch layout + docs. [done 0ce3efe]
 - T8 — Work-unit commits + push to `pruebas`; `main` untouched. [done: 7e838ad..4da0ef0]
-- T9 — Darts helper (read-only): compute the weekly board from `dartsRandomSeed` and show the 6 balloons to pick (one per slot) in the popup. [done 9bb3a56]
+- T9 — Darts helper (read-only): compute the weekly board from `dartsRandomSeed` and show the 6 balloons to pick (one per slot) in the popup. [done 9bb3a56, week fix ec6692b]
+- T10 — Autostart queue `res -> meat -> social`. [done a6a4eaa]
+- T11 — Calibration to the measured card: resources default profile 36–58 (real 45x47), extra 59–86 and 82–114 profiles; meat red threshold and min box scale with the blob (46→300 unchanged, 30→~140). [done 5b55798]
+- T12 — Auto-frame on start: one capture, spiral of human-speed drags (right/up first) until `frameTarget` bubbles, then center. Dialog/stop/no-drag abort it. [done 71d90b8]
 
 ## Log
 
