@@ -681,6 +681,7 @@
 
   function stop(msg) {
     running = false; if (window.__srOwner === 'res') window.__srOwner = null; window.__srResActive = false;
+    if (msg === 'session complete') window.__srFinish?.('res');
     loopToken++; // invalidate any scan that is already queued
     clearTimeout(timer);
     timer = null;
@@ -854,7 +855,7 @@
     if (resConfig && typeof resConfig === 'object') Object.assign(CFG, resConfig);
     if (!resAutoStart) return;
     let tries = 0;
-    const go = () => { if (running) return; if (window.__srOwner) setTimeout(go, 5000); else start(); };
+    const go = () => { if (running) return; if (window.__srOwner || !window.__srTurn?.('res')) setTimeout(go, 5000); else start(); };
     const arm = () => { if (hasCanvas()) { const delay = 3 * 60000 + Math.random() * 4 * 60000; status = 'autostart in ' + Math.round(delay / 60000) + ' min'; setTimeout(go, delay); } else if (++tries < 60) setTimeout(arm, 500); };
     arm();
   });

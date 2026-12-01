@@ -259,8 +259,10 @@
     if (!socAutoStart) return;
     let tries = 0;
     const arm = () => {
-      if (hasCanvas()) setTimeout(() => { if (!running) start(); }, 3 * 60000 + Math.random() * 4 * 60000);
-      else if (++tries < 60) setTimeout(arm, 500);
+      if (hasCanvas()) {
+        const wait = () => { if (running) return; if (window.__srOwner || !window.__srTurn?.('soc')) setTimeout(wait, 5000); else start(); };
+        setTimeout(wait, 3 * 60000 + Math.random() * 4 * 60000);
+      } else if (++tries < 60) setTimeout(arm, 500);
     };
     arm();
   });

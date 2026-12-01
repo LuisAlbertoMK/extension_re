@@ -779,6 +779,7 @@
   function stop(reason) {
     breakUntil = 0;
     running = false; if (window.__srOwner === 'meat') window.__srOwner = null;
+    if (reason === 'session cap reached') window.__srFinish?.('meat');
     loopToken++; // invalidate any callback that is already queued
     stopReason = reason || '';
     if (window.__meatTimeout) clearTimeout(window.__meatTimeout);
@@ -1033,7 +1034,7 @@
     if (meatConfig && typeof meatConfig === 'object') applyConfig(meatConfig);
     if (!meatAutoStart) return;
     let tries = 0;
-    const go = () => { if (running) return; if (window.__srOwner) setTimeout(go, 5000); else { goToVineyards().catch(() => {}).then(() => { if (!running) start(); }); } };
+    const go = () => { if (running) return; if (window.__srOwner || !window.__srTurn?.('meat')) setTimeout(go, 5000); else { goToVineyards().catch(() => {}).then(() => { if (!running) start(); }); } };
     const arm = () => { if (document.querySelector('canvas')) { const delay = 3 * 60000 + Math.random() * 4 * 60000; setTimeout(go, delay); } else if (++tries < 60) setTimeout(arm, 500); };
     arm();
   });
