@@ -52,7 +52,8 @@
     return cur;
   }
 
-  async function info() {    const r = await fetch('/client/api/darts', { credentials: 'include' });
+  async function info() {
+    const r = await fetch('/client/api/darts', { credentials: 'include' });
     if (!r.ok) throw new Error('darts api ' + r.status);
     const d = await r.json(), now = Math.floor(Date.now() / 1000);
     const week = weekFor(d.weeks, now);
