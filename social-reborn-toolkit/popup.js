@@ -26,6 +26,9 @@ function fmtLeft(ms) {
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
 }
 
+// The four gather-time buttons, in the order the dialog shows them.
+const GATHER = ['5 min', '1 h', '4 h', '8 h'];
+
 function paint(prefix, res, runningLabel, idleLabel, statsText) {
   const dot = $(prefix + 'Dot');
   const btn = $(prefix + 'Toggle');
@@ -57,6 +60,9 @@ let meatCalibration = null;
 let meatNote = null; // transient calibration result or failure reason
 // Transient calibration results / failure reasons, per module.
 const notes = {};
+// A longer-lived note in the footer (the "Calibrate all" summary), so the 1 s repaint
+// does not wipe it before it can be read.
+let footNote = null;
 const noted = (k) => (notes[k] && Date.now() < notes[k].until ? notes[k].text : null);
 // Chrome allows ~2 captures/second; a high count here means the loops are polling too fast.
 const capErr = (r) => (r && r.captureErrors ? ` · ${r.captureErrors} capture errors` : '');
@@ -103,11 +109,14 @@ async function refresh() {
     if (r.error) return String(r.error);
     const s = r.stats;
     const round = r.batch ? ` · ${r.round}/${r.batch}` : '';
+    // The duration that will actually be assigned, next to the counter: the popup showing
+    // one value while the dialog gets another is what this makes visible.
+    const time = r.cfg && GATHER[r.cfg.option] ? ` · ${GATHER[r.cfg.option]}` : '';
     if (r.nextRoundAt && r.nextRoundAt > Date.now()) {
       const min = Math.max(1, Math.ceil((r.nextRoundAt - Date.now()) / 60000));
-      return `${s.chosen} timed${round} · next round in ${min}m${capErr(r)}`;
+      return `${s.chosen} timed${round}${time} · next round in ${min}m${capErr(r)}`;
     }
-    return `${s.meat}🥩 ${s.wood}🪵 ${s.gold}🪙 ${s.stone}🪨 · ${s.chosen} timed${round}${capErr(r)}`;
+    return `${s.meat}🥩 ${s.wood}🪵 ${s.gold}🪙 ${s.stone}🪨 · ${s.chosen} timed${round}${time}${capErr(r)}`;
   });
 
   const socOk = paint('soc', soc, 'Stop', 'Start', (r) => {
@@ -133,9 +142,11 @@ async function refresh() {
     meatModeFilled = true;
   }
 
-  $('foot').textContent = meatOk || woodOk || resOk || socOk
-    ? 'Ctrl+Shift+Y toggles the HUD in fullscreen'
-    : 'open the game tab and reload the page';
+  $('foot').textContent = (footNote && Date.now() < footNote.until)
+    ? footNote.text
+    : (meatOk || woodOk || resOk || socOk
+      ? 'Ctrl+Shift+Y toggles the HUD in fullscreen'
+      : 'open the game tab and reload the page');
 }
 
 $('meatToggle').addEventListener('click', async () => {
@@ -286,6 +297,28 @@ inputBtn.addEventListener('click', async () => {
 
 $('stopAll').addEventListener('click', async () => {
   await send({ type: 'STOP_ALL' });
+  refresh();
+});
+
+// One pass over the three detectors: after a reload or a zoom change this is the answer
+// to "is the calibration still right?" without opening three separate buttons.
+$('calAll').addEventListener('click', async () => {
+  const btn = $('calAll');
+  btn.textContent = '🎯 calibrating...';
+  const rows = [];
+  for (const [name, msg, unit] of [
+    ['meat', { type: 'MEAT_CALIBRATE' }, 'icon'],
+    ['wood', { type: 'WOOD_CALIBRATE' }, 'tree'],
+    ['res', { type: 'RES_CALIBRATE' }, 'bubble'],
+  ]) {
+    const r = await send(msg);
+    if (!r) rows.push(`${name}: no answer (reload the page)`);
+    else if (r.error) rows.push(`${name}: ${String(r.error).replace(/^Error:\s*/, '')}`);
+    else rows.push(`${name}: ${r.n} ${unit}(s)`);
+  }
+  $('foot').textContent = rows.join(' · ');
+  footNote = { text: rows.join(' · '), until: Date.now() + 20000 };
+  btn.textContent = '🎯 Calibrate all';
   refresh();
 });
 

@@ -81,6 +81,9 @@
   let lastCal = null;
 
   const rand = (a, b) => a + Math.random() * (b - a);
+  // The four gather-time buttons, in the order the dialog shows them. The overlay labels
+  // the one it will click with this name.
+  const OPTION_LABEL = ['5 min', '1 h', '4 h', '8 h'];
   // Right-skewed wait for the schedule; the HUD owns it so the three modules share one
   // distribution. Falls back to plain uniform when the HUD is not loaded.
   const gap = (a, b) => (window.__SRToolkit?.humanGap
@@ -297,12 +300,25 @@
       if (E === 0 && P === profiles[0]) btns = r.btns;
       rej.push(...r.rejects);
       for (const it of r.items) if (!items.some(o => Math.hypot(o.x - it.x, o.y - it.y) < it.w * 0.6)) items.push(it);
+      // One zoom level has one bubble size: once the default profile finds a full view the
+      // other profiles cannot add anything, and nine passes per capture is a lot of work
+      // for a dialog that has to answer in a few hundred milliseconds.
+      if (P === profiles[0] && E === 2 && items.length >= CFG.frameTarget) {
+        rej = rej.filter(r2 => !items.some(o => Math.hypot(o.x - r2.x, o.y - r2.y) < r2.w * 0.6));
+        return finishDialog(items, btns, rej);
+      }
     }
 
     // Dialog: a 2x2 grid of "choose" buttons, searched only in the middle of the screen.
-    // The top bar and the building panel at the bottom contain white blobs of the same
-    // size; treating those as buttons fabricated a dialog, which blanks every bubble for
-    // that frame (`items: dialog ? [] : items`) and made the collector click a UI panel.
+    return finishDialog(items, btns, rej);
+  }
+
+  // Turns the detected white buttons into the gather-time dialog: which button to click,
+  // where its ✕ is, and whether the grid could be read at all. The top bar and the
+  // building panel at the bottom contain white blobs of the same size; treating those as
+  // buttons fabricated a dialog, which blanks every bubble for that frame
+  // (`items: dialog ? [] : items`) and made the collector click a UI panel.
+  function finishDialog(items, btns, rej) {
     let dialog = null;
     const grid = btns.filter(b =>
       b.x >= innerWidth * 0.05 && b.x <= innerWidth * 0.95 &&
@@ -890,11 +906,21 @@
     g.lineWidth = 2;
     g.font = 'bold 13px system-ui, sans-serif';
     if (result.dialog) {
+      const label = OPTION_LABEL[CFG.option] || `option ${CFG.option}`;
+      if (result.dialog.ambiguous) {
+        g.strokeStyle = '#f43'; g.lineWidth = 3;
+        const bx = Math.min(...result.dialog.btns.map(b => b.x - b.w / 2));
+        const by = Math.min(...result.dialog.btns.map(b => b.y - b.h / 2));
+        g.strokeRect(bx - 6, by - 6, 300, 200);
+        tag(bx, by - 8, `UNREADABLE GRID → will NOT click`, '#f43');
+      }
       result.dialog.btns.forEach(b => {
         const isTarget = result.dialog.target === b;
         g.strokeStyle = isTarget ? '#0f0' : '#08f';
         g.strokeRect(b.x - b.w / 2, b.y - b.h / 2, b.w, b.h);
-        tag(b.x - b.w / 2, b.y - b.h / 2, isTarget ? 'CHOOSE' : 'button', isTarget ? '#0f0' : '#8cf');
+        // The label is the duration that will be assigned, so a wrong mapping is visible
+        // before it is committed instead of showing up as a 1 h timer later.
+        tag(b.x - b.w / 2, b.y - b.h / 2, isTarget ? `▶ ${label}` : 'button', isTarget ? '#0f0' : '#8cf');
       });
     }
 
