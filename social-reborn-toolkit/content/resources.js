@@ -281,6 +281,20 @@
         if (bn < CFG.minPx && cnt.idle >= CFG.minPx) { best = 'idle'; bn = cnt.idle; }
         if (P.nMax && bn > P.nMax) continue;
         if (!best || bn < CFG.minPx) { rj('colour ' + JSON.stringify(cnt)); continue; }
+        // The resource icon is a solid blob in the middle of the card; an idle building
+        // shows a thin "Zz" instead. Both are collectable (assigning a worker is the
+        // point), so this only decides the LABEL, never whether to click.
+        const midW = Math.max(4, Math.round(w * 0.5)), midH = Math.max(4, Math.round(hh * 0.5));
+        const midX = g.minX + ((w - midW) >> 1), midY = g.minY + ((hh - midH) >> 1);
+        let midBest = 0;
+        for (let y = midY; y < midY + midH; y++) {
+          for (let x = midX; x < midX + midW; x++) {
+            if (white[y * W + x]) continue;
+            const p = (y * W + x) * 4;
+            if (classify(d[p], d[p + 1], d[p + 2]) === best) midBest++;
+          }
+        }
+        if (midBest < midW * midH * 0.25) best = 'idle';
         items.push({ type: best, x: cx / s, y: cy / s, w: w / s, h: hh / s, n: bn });
       }
       return { items, btns, rejects };
@@ -359,6 +373,18 @@
       }
     }
     rej = rej.filter(r => !items.some(o => Math.hypot(o.x - r.x, o.y - r.y) < r.w * 0.6));
+    // A real card has one size at one zoom. A box well below the median is a card cut by
+    // the wall or the top bar, whose visible fragment still passes the colour test - that
+    // is what turned 12 buildings into 14 detections.
+    if (items.length >= 4) {
+      const areas = items.map(i => i.w * i.h).sort((a, b) => a - b);
+      const med = areas[areas.length >> 1];
+      const keep = items.filter(i => i.w * i.h >= med * 0.7);
+      if (keep.length !== items.length) {
+        for (const i of items) if (i.w * i.h < med * 0.7) rej.push({ ...i, why: `fragment ${Math.round(i.w)}x${Math.round(i.h)}` });
+        items = keep;
+      }
+    }
     return { items: dialog ? [] : items, dialog, rejects: rej.slice(0, 40) };
   }
 
