@@ -721,6 +721,9 @@
       modules.push(m);
       if (listEl) { buildRow(m); renderRow(m); }
     },
+    // Read-only view for the QA recorder: it snapshots the already-computed status, so a
+    // snapshot never triggers a capture or a click.
+    get modules() { return modules; },
     mountOverlay,
     clearOverlay,
     hasOverlay,

@@ -76,11 +76,12 @@ let resOptionTouched = false;
 let meatModeFilled = false;
 
 async function refresh() {
-  const [meat, wood, res, soc] = await Promise.all([
+  const [meat, wood, res, soc, qa] = await Promise.all([
     send({ type: 'MEAT_STATUS' }),
     send({ type: 'WOOD_STATUS' }),
     send({ type: 'RES_STATUS' }),
-    send({ type: 'SOC_STATUS' })
+    send({ type: 'SOC_STATUS' }),
+    send({ type: 'QA_STATUS' })
   ]);
 
   const meatOk = paint('meat', meat, 'Stop', 'Start', (r) => {
@@ -116,7 +117,11 @@ async function refresh() {
       const min = Math.max(1, Math.ceil((r.nextRoundAt - Date.now()) / 60000));
       return `${s.chosen} timed${round}${time} · next round in ${min}m${capErr(r)}`;
     }
-    return `${s.meat}🥩 ${s.wood}🪵 ${s.gold}🪙 ${s.stone}🪨 · ${s.chosen} timed${round}${time}${capErr(r)}`;
+    // Taxonomy: crops (cultivos) only collect; mills (molinos) open the gather-time
+    // dialog. Resources is the superset (meat + wood + gold + stone).
+    const res = s.meat + s.wood + s.gold + s.stone + (s.dark || 0);
+    const crop = s.crop || 0, mill = s.mill || 0;
+    return `${res} res · 🌾${crop} crop · ${mill} timed · 🪵${s.wood} 🪙${s.gold} 🪨${s.stone}${round}${time}${capErr(r)}`;
   });
 
   const socOk = paint('soc', soc, 'Stop', 'Start', (r) => {
@@ -128,6 +133,15 @@ async function refresh() {
     }
     return r.status && r.status !== 'idle' && r.status !== 'running' ? `${base} · ${r.status}` : base;
   });
+
+  if (res && res.dragTest) {
+    const d = res.dragTest, el = $('resDragResult');
+    if (el && el.textContent !== 'drag…') {
+      el.textContent = d.ok === false
+        ? String(d.reason || d.error || 'failed')
+        : `${d.dialog ? 'dialog' : 'no dialog'} · ${d.vanished || 0} gone · ${d.ms}ms${d.fast ? ' ✓ <10s' : ''}`;
+    }
+  }
 
   if (res && res.cfg && res.cfg.option !== undefined && !resOptionTouched) {
     // Follow the module instead of a one-time fill: a select that shows 5 min while the
@@ -143,6 +157,16 @@ async function refresh() {
   if (meat && !meatModeFilled) {
     $('meatMode').value = meat.cfg.collectMode || 'click';
     meatModeFilled = true;
+  }
+
+  if (qa) {
+    const dot = $('qaDot'), btn = $('qaToggle');
+    dot.className = 'dot' + (qa.on ? ' on' : '');
+    btn.textContent = qa.on ? 'Stop' : 'Start';
+    btn.classList.toggle('on', !!qa.on);
+    $('qaStats').textContent = qa.on
+      ? `rec · ${qa.events} ev · ${Math.round((qa.elapsedMs || 0) / 1000)}s`
+      : 'off';
   }
 
   $('foot').textContent = (footNote && Date.now() < footNote.until)
@@ -170,6 +194,31 @@ $('socToggle').addEventListener('click', async () => {
 $('resToggle').addEventListener('click', async () => {
   await send({ type: 'RES_TOGGLE' });
   refresh();
+});
+
+// QA recorder: off by default, so a normal session never keeps a timeline. The export
+// happens inside the game tab (a blob download) and nothing is uploaded anywhere.
+$('qaToggle').addEventListener('click', async () => {
+  await send({ type: 'QA_TOGGLE' });
+  refresh();
+});
+$('qaExport').addEventListener('click', async () => {
+  $('qaStats').textContent = 'exporting…';
+  const r = await send({ type: 'QA_EXPORT' });
+  if (!r) $('qaStats').textContent = 'no answer (reload the game page)';
+  else if (r.ok) $('qaStats').textContent = `exported ${r.events} events`;
+  else $('qaStats').textContent = String(r.error || 'export failed');
+});
+
+// BETA: one manual drag that starts on a resource, to test the "zZ" fast-assignment
+// claim on a real client. It refuses while the collector runs.
+$('resDragTest').addEventListener('click', async () => {
+  const out = $('resDragResult');
+  out.textContent = 'drag…';
+  const r = await send({ type: 'RES_DRAG_TEST' });
+  if (!r) { out.textContent = 'no answer (reload)'; return; }
+  if (!r.ok) { out.textContent = String(r.reason || r.error || 'failed'); return; }
+  out.textContent = `${r.dialog ? 'dialog' : 'no dialog'} · ${r.vanished || 0} gone · ${r.ms}ms${r.fast ? ' ✓ <10s' : ''}`;
 });
 
 $('meatCal').addEventListener('click', async () => {

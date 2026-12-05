@@ -48,15 +48,9 @@
     // for this floor: the dialog polls used to ask for 2.8-3.3/s, so part of the captures
     // failed and the cycle aborted mid-dialog (the "half the bubbles work" symptom).
     captureMinMs: 520,
-    // Auto-frame: after a reload the camera is wherever the browser left it. When the
-    // view holds fewer than `frameTarget` bubbles the map is panned in an outward spiral,
-    // right and up first (measured from the reference clips), then the cluster is
-    // centered. Every step is a normal human-speed drag.
-    frameEnabled: true,
-    frameTarget: 6,
-    panFrac: 0.7,                        // step = this fraction of the usable view
-    panMinMs: 450, panMaxMs: 800,
-    panSettleMs: 500                     // wait after a drag before rescanning
+    // Detector fast path: when the default size profile finds this many bubbles, the
+    // other zoom profiles are skipped. The camera is never framed or panned on its own.
+    frameTarget: 6
   };
 
   let running = false, timer = null, status = 'idle';
@@ -76,7 +70,13 @@
   let totalEndsAt = 0, blockCount = 1;
   let liveOverlay = false;               // calibration mode: keep the overlay updated
   let lastResult = { items: [], dialog: null, rejects: [] };
-  const stats = { meat: 0, wood: 0, gold: 0, stone: 0, idle: 0, cycles: 0, found: 0, chosen: 0, paired: 0, round: 0 };
+  let lastDragTest = null;   // last beta drag probe, so the popup can show it after closing
+  const stats = { meat: 0, wood: 0, gold: 0, stone: 0, idle: 0, cycles: 0, found: 0, chosen: 0, crop: 0, mill: 0, paired: 0, round: 0 };
+  // Meat bubbles seen to disappear without a gather-time dialog. That is the game's own
+  // rule: a crop (cultivo) only needs the click, while a mill (molino) opens the dialog.
+  // Remembering the position lets later cycles collect crops without waiting 1.5 s for a
+  // dialog that will never appear.
+  const cropAt = [];
   // Last calibration result, so the popup can show how many bubbles were detected.
   let lastCal = null;
 
@@ -149,6 +149,33 @@
     ctx.drawImage(img, 0, 0);
     const d = ctx.getImageData(0, 0, W, H).data;
     const total = W * H;
+
+    // Meat appears both on a crop (cultivo, a field with a villager standing on it) and
+    // on a mill (molino, a building with no villager). The icon is identical, so the only
+    // pre-click signal is the ground under the card: villagers are the small sprites with
+    // blonde hair and skin there. Measured on real frames, the yellow share under the
+    // card is 24-31% for crops and 4-13% for mills. This only labels the overlay; the
+    // collector decides with the game's dialog, so a wrong guess costs a label, not a click.
+    function meatGroup(x0, y0, w, hh) {
+      const cx = x0 + w / 2, cy = y0 + hh / 2;
+      const bx0 = Math.max(0, Math.round(cx - w * 0.8)), bx1 = Math.min(W, Math.round(cx + w * 0.8));
+      const by0 = Math.max(0, Math.round(cy + hh * 0.4)), by1 = Math.min(H, Math.round(cy + hh * 2.2));
+      let n = 0, skin = 0, yellow = 0;
+      for (let y = by0; y < by1; y++) {
+        for (let x = bx0; x < bx1; x++) {
+          const p = (y * W + x) * 4, r = d[p], g = d[p + 1], b = d[p + 2];
+          n++;
+          const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+          if (r > 170 && g > 130 && b < 120 && g > b + 40) yellow++;
+          else if (r > 140 && g > 85 && g < 205 && b > 45 && b < 180 && r > g + 8 && mx - mn > 20) skin++;
+        }
+      }
+      if (!n) return null;
+      const yf = yellow / n * 100, sf = skin / n * 100;
+      if (yf >= 18 || sf >= 30) return 'crop';
+      if (yf <= 14 && sf < 29) return 'mill';
+      return null;
+    }
     const mx0 = CFG.mLeft * W, mx1 = W - CFG.mRight * W, my0 = CFG.mTop * H, my1 = H - CFG.mBottom * H;
 
     const { whiteMin } = CFG;
@@ -276,8 +303,8 @@
         }
         let best = null, bn = 0;
         for (const k in cnt) if (k !== 'idle' && cnt[k] > bn) { bn = cnt[k]; best = k; }
-        // This collector only serves stone, wood and gold buildings: meat bubbles (farms, pens) are left to the meat module.
-        if (best === 'meat' && bn >= CFG.minPx) { rj('meat (ignored)'); continue; }
+        // Meat is a crop (cultivo) and also part of the resource category, so it is
+        // collected here like wood, gold and stone instead of being ignored.
         if (bn < CFG.minPx && cnt.idle >= CFG.minPx) { best = 'idle'; bn = cnt.idle; }
         if (P.nMax && bn > P.nMax) continue;
         if (!best || bn < CFG.minPx) { rj('colour ' + JSON.stringify(cnt)); continue; }
@@ -298,7 +325,10 @@
         }
         const midArea = midW * midH;
         if (midBest < midArea * 0.25) best = midDark >= midArea * 0.12 ? 'dark' : 'idle';
-        items.push({ type: best, x: cx / s, y: cy / s, w: w / s, h: hh / s, n: bn });
+        items.push({
+          type: best, x: cx / s, y: cy / s, w: w / s, h: hh / s, n: bn,
+          group: best === 'meat' ? meatGroup(g.minX, g.minY, w, hh) : undefined,
+        });
       }
       return { items, btns, rejects };
     }
@@ -559,7 +589,7 @@
       const k = known.find(q => Math.hypot(q.x - it.x, q.y - it.y) <= 15);
       if (k) return k.id;
       const id = Math.round(it.x) + ',' + Math.round(it.y);
-      known.push({ x: it.x, y: it.y, id });
+      known.push({ x: it.x, y: it.y, id, type: it.type });
       return id;
     };
 
@@ -570,6 +600,7 @@
       status = 'scanning';
       let r;
       if (pre && Date.now() - pre.t < 1500 && pre.t >= (window.__SRToolkit?.lastResumeAt || 0)) { r = pre.r; pre = null; } else { pre = null; r = await scan(); }
+      lastResult = r;   // the QA snapshot and the overlay both read the real last scan
       if (iter === 0) stats.found = r.items.length;
       if (liveOverlay) {
         if (window.__SRToolkit?.hasOverlay('res')) drawOverlay(r);
@@ -582,6 +613,7 @@
           // One dialog can assign every building selected before it appeared.
           const n = Math.max(1, new Set(selected).size);
           countAssigned(n);
+          stats.mill += n;   // this many buildings got a gather time on the dialog
           if (n > 1) stats.paired++;
           for (const k of selected) done.add(k);
           selected = [];
@@ -610,6 +642,13 @@
       // success path clears `selected`, so only an unattributed one reaches this branch.
       const vanished = selected.filter(k => !present.has(k));
       if (vanished.length) {
+        // A meat bubble that vanishes with no dialog was a crop: the click already
+        // collected it and no gather time is ever chosen. Remember its spot so the
+        // next pass does not wait 1.5 s for a dialog that will never open.
+        for (const k of vanished) {
+          const q = known.find(x => x.id === k);
+          if (q && q.type === 'meat') { cropAt.push({ x: q.x, y: q.y }); stats.crop++; }
+        }
         countAssigned(vanished.length);
         if (vanished.length > 1) stats.paired++;
         for (const k of vanished) done.add(k);
@@ -675,18 +714,39 @@
       }
       dialogSuspect = 0;
       const it = pool[Math.floor(Math.random() * pool.length)];
+      const knownCrop = it.type === 'meat' &&
+        cropAt.some(q => Math.hypot(q.x - it.x, q.y - it.y) <= 15);
       // The second click of a pair comes fast: a long pause there is what a human would
       // not do when picking two buildings in a row, and some UIs drop the selection.
       const beat = selected.length ? gap(CFG.pairBeatMin, CFG.pairBeatMax) : gap(CFG.gapMin, CFG.gapMax);
       await sleep(beat);
       if (await humanClick(it, alive)) {
         stats[it.type]++; clicked++; selected.push(keyOf(it));
-        dialogSuspect = Date.now();
-        window.__srCriticalUntil = Date.now() + 12000;   // a dialog is about to open: nobody may pause us now
-        // The dialog opens within ~0.3-0.6 s of the click that completes the selection.
-        // Scanning once and picking the next bubble before it is up lands that next click
-        // INSIDE the dialog (it then "assigns" the wrong building), so wait for it here.
-        if (selected.length >= CFG.pairMax) { const w = await waitForDialog(1500, alive); if (w) pre = { r: w, t: Date.now() }; }
+        if (knownCrop) {
+          // A crop only collects: no dialog will open, so the 1.5 s dialog wait is
+          // skipped. The next pass still scans before clicking, so a dialog that
+          // somehow appears is handled instead of receiving a stray click.
+          window.__srCriticalUntil = Date.now() + 2000;
+        } else {
+          dialogSuspect = Date.now();
+          window.__srCriticalUntil = Date.now() + 12000;   // a dialog is about to open: nobody may pause us now
+          // The dialog opens within ~0.3-0.6 s of the click that completes the selection.
+          // Scanning once and picking the next bubble before it is up lands that next click
+          // INSIDE the dialog (it then "assigns" the wrong building), so wait for it here.
+          if (selected.length >= CFG.pairMax) {
+            const w = await waitForDialog(1500, alive);
+            if (w) pre = { r: w, t: Date.now() };
+            else if (it.type === 'meat') {
+              // No dialog after a meat click: the game just said this is a crop, which
+              // only collects. No gather time is chosen and it is not clicked again.
+              cropAt.push({ x: it.x, y: it.y });
+              stats.crop++;
+              done.add(keyOf(it));
+              selected = [];
+              window.__srCriticalUntil = 0;
+            }
+          }
+        }
       }
     }
     window.__srCriticalUntil = 0;
@@ -784,79 +844,6 @@
     timer = setTimeout(() => tick(loopToken), untilCap > 0 && delay > untilCap ? untilCap : delay);
   }
 
-  // Drag the map so the view moves by (fx, fy) steps of the usable area. The view moving
-  // right means the cursor travels left, exactly like the wood module's serpentine pan.
-  async function panBy(fx, fy) {
-    const input = window.__SRToolkit?.input;
-    if (!input?.drag) return false;
-    const ux = innerWidth - (CFG.mLeft + CFG.mRight) * innerWidth;
-    const uy = innerHeight - (CFG.mTop + CFG.mBottom) * innerHeight;
-    const cx = innerWidth / 2 + rand(-20, 20);
-    const cy = innerHeight / 2 + rand(-20, 20);
-    const lenX = ux * CFG.panFrac * fx * rand(0.9, 1.1);
-    const lenY = uy * CFG.panFrac * fy * rand(0.9, 1.1);
-    const a = { x: cx + lenX / 2, y: cy + lenY / 2 };
-    const b = { x: cx - lenX / 2, y: cy - lenY / 2 };
-    const N = 14, pts = [];
-    for (let i = 0; i <= N; i++) {
-      const u = i / N, e = u * u * (3 - 2 * u); // ease in/out
-      pts.push({
-        x: Math.round(a.x + (b.x - a.x) * e + (i && i < N ? rand(-2, 2) : 0)),
-        y: Math.round(a.y + (b.y - a.y) * e + (i && i < N ? rand(-2, 2) : 0)),
-        w: 1
-      });
-    }
-    const ok = await input.drag(pts, rand(CFG.panMinMs, CFG.panMaxMs));
-    await sleep(CFG.panSettleMs);
-    return ok;
-  }
-
-  // One step towards putting the middle of the detected bubbles in the middle of the
-  // screen. Skipped when the cluster is already close enough.
-  async function centerOn(items) {
-    const cx = items.reduce((s, i) => s + i.x, 0) / items.length;
-    const cy = items.reduce((s, i) => s + i.y, 0) / items.length;
-    const dx = (cx - innerWidth / 2) / innerWidth;
-    const dy = (cy - innerHeight / 2) / innerHeight;
-    const lim = 0.10; // ~130 px on a 1318 px viewport: not worth a drag
-    if (Math.abs(dx) < lim && Math.abs(dy) < lim) return false;
-    const clamp = (v) => Math.max(-1, Math.min(1, v / CFG.panFrac));
-    return panBy(clamp(dx), clamp(dy));
-  }
-
-  // Called once per start, before the first collection cycle. One capture decides: if the
-  // view already holds enough bubbles nothing moves. Otherwise the map is panned in an
-  // outward ring, right and up first, and the cluster is centered at the end. A dialog or
-  // a dead chain aborts it without touching anything, so it can never block collection.
-  async function frameMap(my) {
-    if (!CFG.frameEnabled) return false;
-    // Without a drag capability there is nothing to frame with, and the extra capture
-    // would only steal a frame from the first collection cycle.
-    if (!window.__SRToolkit?.input?.drag) return false;
-    const alive = () => running && my === loopToken;
-    const need = CFG.frameTarget;
-    let r = null;
-    try { r = await scan(); } catch { /* a failed capture is not a reason to skip the run */ }
-    if (!alive() || (r && r.dialog)) return false;
-    let items = r ? r.items : [];
-    if (items.length >= need) return true;
-
-    // Outward ring over a 3x3 neighbourhood; the first four directions are the ones
-    // measured moving from the base camera to the resource cluster.
-    const steps = [[1, 0], [0, -1], [1, -1], [1, 0], [0, -1], [-1, -1],
-      [-1, 0], [-1, 1], [0, 1], [1, 1], [1, 0], [0, -1]];
-    for (const [sx, sy] of steps) {
-      if (items.length >= need || !alive()) break;
-      if (!(await panBy(sx, sy))) break;
-      if (!alive()) return false;
-      try { r = await scan(); } catch { r = null; }
-      if (!alive() || (r && r.dialog)) return false;
-      items = r ? r.items : [];
-    }
-    if (items.length >= 2) await centerOn(items);
-    return items.length > 0;
-  }
-
   function start() {
     if (running) return;
     running = true; window.__srOwner = 'res';
@@ -866,6 +853,10 @@
     // A new session starts a new round: carrying the old count over would send it into
     // the 6-minute pause after a handful of assignments.
     roundCount = 0; pendingWait = 0; nextRoundAt = 0; stats.round = 0;
+    // Crop positions are screen coordinates, so they only mean something while the camera
+    // holds still. A new session re-learns them from the first click instead of carrying a
+    // stale map that could label a mill as a crop.
+    cropAt.length = 0;
     status = 'starting';
     const my = ++loopToken;
     block = 1;
@@ -874,8 +865,8 @@
     // The first block never runs past the whole-session deadline.
     sessionEndsAt = Date.now() + Math.min(CFG.blockMs, totalEndsAt ? CFG.totalMs : CFG.blockMs);
     window.__SRToolkit?.show(true);
-    // Frame first so the first cycle looks at a full view instead of an empty corner.
-    frameMap(my).catch(() => {}).then(() => { if (running && my === loopToken) tick(my); });
+    // No camera framing on start or reload: the view stays where the user left it.
+    tick(my);
   }
 
   function stop(msg) {
@@ -907,7 +898,17 @@
       innerWidth * (1 - CFG.mLeft - CFG.mRight), innerHeight * (1 - CFG.mTop - CFG.mBottom));
 
     const col = { meat: '#f44', wood: '#a63', gold: '#fc0', stone: '#aaa', dark: '#b7f', idle: '#8cf' };
-    // The plate is sized to the text: a fixed 54 px box clipped "meat (ignored)" and every
+    // Taxonomy: meat is a crop (cultivo) on a field, but a mill (molino) can also show a
+    // meat icon and opens the gather-time dialog. Both are resources. The visual guess
+    // from the pixels under the card seeds the label; once the game has answered (a crop
+    // never opens a dialog) the learned position wins.
+    const groupOf = (t) => {
+      if (t.type === 'idle') return 'idle';
+      if (t.type !== 'meat') return 'res';
+      if (cropAt.some(q => Math.hypot(q.x - t.x, q.y - t.y) <= 15)) return 'crop';
+      return t.group === 'crop' || t.group === 'mill' ? t.group : 'meat?';
+    };
+    // The plate is sized to the text: a fixed 54 px box clipped long tags and every
     // reject reason, so the overlay could not be read at the exact moment it is needed.
     const tag = (x, y, txt, c) => {
       const tw = Math.ceil(g.measureText(txt).width) + 6;
@@ -922,7 +923,7 @@
     result.items.forEach(t => {
       g.strokeStyle = col[t.type];
       g.strokeRect(t.x - t.w / 2, t.y - t.h / 2, t.w, t.h);
-      tag(t.x - t.w / 2, t.y - t.h / 2, t.type, '#fff');
+      tag(t.x - t.w / 2, t.y - t.h / 2, `${t.type} (${groupOf(t)})`, '#fff');
     });
 
     g.lineWidth = 1;
@@ -972,12 +973,16 @@
       why[k] = (why[k] || 0) + 1;
     }
     const whyTxt = Object.entries(why).map(([k, v]) => `${k}:${v}`).join(' ');
+    // The calibration is where the crop/mill split has to be readable before any click.
+    const crops = result.items.filter(t => t.type === 'meat' && groupOf(t) === 'crop').length;
+    const mills = result.items.filter(t => t.type === 'meat' && groupOf(t) === 'mill').length;
+    const split = (crops || mills) ? ` · ${crops} crop · ${mills} mill` : '';
     g.fillStyle = 'rgba(0,0,0,.75)';
-    g.fillRect(10, 90, 300, whyTxt ? 48 : 34);
+    g.fillRect(10, 90, 380, whyTxt ? 48 : 34);
     g.fillStyle = result.dialog ? '#0f0' : '#4fc3f7';
     g.font = 'bold 15px system-ui, sans-serif';
     g.fillText(
-      result.dialog ? 'Res: gather-time dialog' : `Res: ${result.items.length} bubble(s)`,
+      result.dialog ? 'Res: gather-time dialog' : `Res: ${result.items.length} bubble(s)${split}`,
       20, 113
     );
     if (whyTxt) {
@@ -1003,6 +1008,78 @@
     return `0 found · ${parts || 'no white regions'}`;
   }
 
+  // BETA experiment (manual, one shot, never part of the loop): some players report that,
+  // once every resource is "zZ", selecting ONE resource and then dragging from it to the
+  // rest assigns the gather times in under 10 s and without a per-building dialog. This
+  // mirrors exactly that sequence and reports what the game did, so the claim can be
+  // confirmed on a real client instead of guessed. Refused while the collector runs: a
+  // drag would fight its clicks.
+  async function dragTest() {
+    const finish = (out) => { lastDragTest = out; window.__SRQA?.push('res.drag-test-result', out); return out; };
+    if (running) return finish({ ok: false, reason: 'stop the collector first' });
+    const before = await scan();
+    const items = (before.items || []).filter(x => x.type !== 'idle');
+    if (!items.length) return finish({ ok: false, reason: 'no resource bubbles detected' });
+    const input = window.__SRToolkit?.input;
+    if (!input || !input.drag) return finish({ ok: false, reason: 'no input driver' });
+    // One anchor and one opposite end, both real cards: the top-left-most and the
+    // bottom-right-most bubble, whose rectangle covers the rest of the group.
+    const byCorner = (a, b) => (a.x + a.y) - (b.x + b.y);
+    const sorted = items.slice().sort(byCorner);
+    const start = sorted[0], end = sorted[sorted.length - 1];
+    const sx = Math.round(start.x), sy = Math.round(start.y);
+    const ex = Math.round(end.x), ey = Math.round(end.y);
+    if (Math.abs(ex - sx) < 8 && Math.abs(ey - sy) < 8) {
+      return finish({ ok: false, reason: 'the bubbles are too close for a drag' });
+    }
+    const t0 = Date.now();
+    // Phase 1: select ONE resource. The report records whether this click already opened
+    // the gather-time dialog; if it did, the drag must not run into it.
+    const clickOk = await humanClick(start, () => true);
+    let afterClick = null, dialogAfterClick = false;
+    for (let i = 0; i < 8; i++) {
+      await sleep(120);
+      afterClick = await scan();
+      dialogAfterClick = !!afterClick.dialog;
+      if (dialogAfterClick) break;
+    }
+    window.__SRQA?.push('res.drag-test-click', { at: [sx, sy], clickOk, dialog: dialogAfterClick });
+    if (dialogAfterClick) {
+      const resolved = await chooseTime(() => true, afterClick);
+      return finish({
+        ok: true, phase: 'click-opened-dialog', from: [sx, sy], to: [ex, ey],
+        items: items.length, dialog: true, dialogAfterClick: true, resolved,
+        dragMs: 0, ms: Date.now() - t0, fast: Date.now() - t0 < 10000,
+        afterItems: afterClick.items.length,
+        vanished: Math.max(0, items.length - afterClick.items.length),
+      });
+    }
+    // Phase 2: drag from the selected resource to the opposite end, holding the button.
+    const dragStart = Date.now();
+    const dragOk = await input.drag([
+      { x: sx, y: sy, w: 1 },
+      { x: Math.round((sx + ex) / 2), y: Math.round((sy + ey) / 2), w: 1 },
+      { x: ex, y: ey, w: 1 },
+    ], 700);
+    const dragMs = Date.now() - dragStart;
+    window.__SRQA?.push('res.drag-test', { from: [sx, sy], to: [ex, ey], items: items.length, dragOk });
+    let after = null, dialog = false;
+    for (let i = 0; i < 14; i++) {
+      await sleep(120);
+      after = await scan();
+      dialog = !!after.dialog;
+      if (dialog) break;
+    }
+    const resolved = dialog ? await chooseTime(() => true, after) : false;
+    return finish({
+      ok: true, phase: 'select-then-drag', from: [sx, sy], to: [ex, ey], items: items.length,
+      before: items.map(i => i.type), dialogAfterClick, dialog, resolved,
+      dragMs, ms: Date.now() - t0, fast: Date.now() - t0 < 10000,
+      afterItems: after ? after.items.length : null,
+      vanished: after ? Math.max(0, items.length - after.items.length) : null,
+    });
+  }
+
   chrome.runtime.onMessage.addListener((m, s, send) => {
     if (!hasCanvas()) return;
     switch (m.type) {
@@ -1012,6 +1089,7 @@
           captureErrors: window.__SRToolkit?.captureStats?.errors || 0,
           round: roundCount, batch: CFG.batch, nextRoundAt,
           leftMs: running ? Math.max(0, sessionEndsAt - Date.now()) : 0, cal: lastCal,
+          dragTest: lastDragTest,
         });
         break;
       case 'RES_TOGGLE':
@@ -1041,6 +1119,9 @@
       case 'RES_CALIBRATE':
         calibrateTracked().then(n => send({ n })).catch(e => send({ n: 0, error: String((e && e.message) || e) }));
         return true;
+      case 'RES_DRAG_TEST':
+        dragTest().then(r => send(r)).catch(e => send({ ok: false, error: String((e && e.message) || e) }));
+        return true;
     }
   });
 
@@ -1053,7 +1134,8 @@
     id: 'res',
     label: 'Res',
     getStatus() {
-      const base = `${stats.meat + stats.wood + stats.gold + stats.stone + stats.dark} picked · ${stats.chosen} timed`;
+      const res = stats.meat + stats.wood + stats.gold + stats.stone + stats.dark;
+      const base = `${res} res · ${stats.crop} crop · ${stats.mill} timed`;
       if (running) {
         const left = window.__SRToolkit?.fmtLeft
           ? window.__SRToolkit.fmtLeft(sessionEndsAt - Date.now())
@@ -1080,7 +1162,29 @@
       setTimeout(() => URL.revokeObjectURL(url), 5000);
       return result.items.length;
     },
-    redraw() { if (liveOverlay) drawOverlay(lastResult); }
+    redraw() { if (liveOverlay) drawOverlay(lastResult); },
+    // QA snapshot (read-only): returns the last scan and counters without taking a capture
+    // or clicking, so recording never changes the game.
+    debug() {
+      const groups = { res: 0, idle: 0, crop: 0, mill: 0, 'meat?': 0 };
+      for (const t of lastResult.items || []) {
+        const g = t.type === 'meat' ? (t.group || 'meat?') : t.type;
+        groups[g] = (groups[g] || 0) + 1;
+      }
+      return {
+        running, status, error: lastError || '', stats: { ...stats }, cal: lastCal,
+        round: roundCount, batch: CFG.batch, nextRoundAt,
+        dragTest: lastDragTest,
+        scan: {
+          found: (lastResult.items || []).length,
+          dialog: !!lastResult.dialog,
+          rejects: (lastResult.rejects || []).slice(0, 20),
+          groups,
+        },
+      };
+    },
+    // BETA: manual one-shot drag probe. See dragTest() for what it does and why.
+    dragTest() { return dragTest(); }
   });
 
   // Autostart only in the frame that owns the game canvas: the manifest injects into

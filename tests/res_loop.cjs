@@ -27,8 +27,8 @@ function frame(n, y0) {
 
 function multiFrame() {
   const { d } = base(W, H, 11);
-  // Two collectable bubbles plus one meat bubble the resource collector must ignore
-  // (the meat module owns those).
+  // Three collectable bubbles, including a meat bubble: crops (meat) are part of the
+  // resource collection just like wood, gold and stone.
   resBubble(d, W, 200, 200, 64, 68, 'wood');
   resBubble(d, W, 320, 200, 64, 68, 'stone');
   resBubble(d, W, 460, 300, 64, 68, 'meat');
@@ -123,7 +123,8 @@ function assert(cond, msg) {
   // --- the detector still sees what the loop needs ---------------------------
   const one = multiFrame();
   const found = T.detect({ width: W, height: H, _data: one.data });
-  assert(found.items.length >= 2, `detect finds multiple bubbles (${found.items.length})`);
+  assert(found.items.length >= 3, `detect finds every collectable bubble (${found.items.length})`);
+  assert(found.items.some(i => i.type === 'meat'), 'the meat bubble is a resource target');
 
   const dlg = T.detect({ width: W, height: H, _data: dialog().data });
   assert(!!dlg.dialog && !!dlg.dialog.target, 'detect recognises the gather-time dialog');

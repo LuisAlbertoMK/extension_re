@@ -1,4 +1,4 @@
-﻿# Cómo trabajar con las dos ramas
+# Cómo trabajar con las dos ramas
 
 Este repositorio tiene dos ramas con propósitos distintos. La carpeta que cargas en Chrome
 es siempre la misma (`social-reborn-toolkit/`), así que **cambiar de rama cambia el código
@@ -10,10 +10,10 @@ que se ejecuta**: después de cada `git checkout` hay que recargar la extensión
 | Rama | Contenido | Estado |
 | --- | --- | --- |
 | `main` | Producción: recolectores de carne (meat) y madera (wood), versión 2.14.0. | Solo recibe versiones ya probadas en el juego. |
-| `pruebas` | Desarrollo e integración: meat, wood, resources y social, versión 2.16.0. | Todo cambio nuevo entra acá primero; pendiente de prueba en el juego. |
+| `pruebas` | Desarrollo e integración: meat, wood, resources y social, versión 2.22.0. | Todo cambio nuevo entra acá primero; pendiente de prueba en el juego. |
 
 La ventana de la extensión (popup) muestra la rama al lado de la versión:
-`v2.14.0 (main)` o `v2.16.0 (pruebas)`. Así sabes de un vistazo qué versión está cargada.
+`v2.14.0 (main)` o `v2.22.0 (pruebas)`. Así sabes de un vistazo qué versión está cargada.
 
 ## Reglas
 

@@ -18,7 +18,7 @@ probado en el juego; `pruebas` es la rama de desarrollo e integración.
 
 - Short-lived feature branches may branch off `pruebas` and merge back into it; nothing merges into `main` without a green suite (`node tests/all.cjs`) and an in-game check.
 - A release is `pruebas` → `main` once it has been played, followed by a version bump and a tag.
-- Version history: `main` 2.14.0 = meat + wood; `pruebas` 2.16.0 = consolidated v17–v21 (meat + wood + resources + social).
+- Version history: `main` 2.14.0 = meat + wood; `pruebas` 2.22.0 = meat + wood + resources + social + QA recorder (resources now collects meat too).
 
 ## Modules
 
@@ -26,9 +26,19 @@ probado en el juego; `pruebas` es la rama de desarrollo e integración.
 | --- | --- |
 | `meat` | Detects the white-box / red-centre meat icons on the canvas. Three out of four runs sweep the cursor over them with the button held (drag); the fourth clicks them one by one. |
 | `wood` | Detects trunks with green canopy above them and marks the tree nearest to the villager (the last tree it cut), so the walk is the shortest one. |
-| `res` | Detects white resource bubbles, classifies meat/wood/gold/stone, then clicks them one at a time: every click opens the 2x2 gather-time dialog for that building and the configured option is picked before the next bubble. Meat bubbles are left to the meat module. |
+| `res` | Detects white resource bubbles (meat/wood/gold/stone) and collects them one at a time. A mill (molino) opens the 2x2 gather-time dialog, and the configured option is picked before the next bubble; a crop (cultivo, the meat bubbles on tilled fields) only needs the click and is counted as `crop`. The overlay labels each meat bubble `crop` or `mill` from the ground under the card (villagers/field vs building), and the collector confirms it with the game: a meat click that opens no dialog is a crop. It never pans the camera: the view stays where the user left it. |
 | `social` | Accepts the level-up dialogs and helps other players; pauses the collectors through the HUD gate while it works. |
+| `qa` | Optional diagnostic recorder (popup → **QA recorder**). Off by default; while on it keeps a bounded timeline of module snapshots, errors and the resource drag probe, and exports one JSON report. It never intercepts network traffic, reads cookies or uploads anything. |
 | HUD | In-page panel (Shadow DOM) with a calibration overlay. `Ctrl+Shift+Y` toggles it, which is the only control surface in fullscreen. |
+
+### BETA: resource drag probe
+
+The Resources card has a **🧪 beta drag** button. It tests the reported "already collected
+(`zZ`) → select one resource and drag the rest" shortcut: it scans, clicks **one** detected
+resource, then drags from that same card to the opposite corner. It reports whether the
+initial click opened the gather-time dialog, whether a dialog appeared after the drag, how
+many bubbles vanished, and the elapsed time (`<10s` is flagged). It refuses to run while the
+collector is running. Start **QA recorder** first to keep the probe in the exported report.
 
 ## Install
 

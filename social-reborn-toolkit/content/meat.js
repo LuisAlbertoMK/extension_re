@@ -709,35 +709,6 @@
     }
   }
 
-  // After a reload the camera sits on the base. Closed loop: find the meat bubbles, and
-  // drag the map until their centre sits near the middle of the screen (the vineyards are
-  // to the right of the base, so with too few bubbles in view it drags left).
-  async function goToVineyards() {
-    const input = window.__SRToolkit?.input;
-    if (!input || typeof input.drag !== 'function') return;
-    for (let i = 0; i < 14; i++) {
-      const shot = await capture('jpeg');
-      if (!shot || shot.error) return;
-      const res = await analyzeScreenshot(shot.dataUrl);
-      const t = res.targets;
-      let dx = -innerWidth * 0.4, dy = 0;
-      if (t.length >= 3) {
-        const sx = innerWidth / res.screenshot[0], sy = innerHeight / res.screenshot[1];
-        const cx = t.reduce((a, q) => a + q.screenshotX, 0) / t.length * sx;
-        const cy = t.reduce((a, q) => a + q.screenshotY, 0) / t.length * sy;
-        dx = innerWidth * 0.45 - cx; dy = innerHeight * 0.45 - cy;
-        if (t.length >= 8 && Math.hypot(dx, dy) < 100) return;
-      }
-      const len = Math.hypot(dx, dy), maxLen = innerWidth * 0.45;
-      if (len > maxLen) { dx *= maxLen / len; dy *= maxLen / len; }
-      const x0 = innerWidth * 0.5 - dx / 2, y0 = innerHeight * 0.5 - dy / 2;
-      const raw = densify([{ x: x0, y: y0 }, { x: x0 + dx, y: y0 + dy }]);
-      await input.moveTo(raw[0].x, raw[0].y, 400);
-      await input.drag(humanizePath(raw, 3), 1000);
-      await new Promise(r => setTimeout(r, 1000));
-    }
-  }
-
   function start() {
     if (running) return;
     running = true; window.__srOwner = 'meat';
@@ -1062,7 +1033,16 @@
     toggle() { running ? stop() : start(); },
     calibrate() { return calibrateTracked(); },
     exportFrame() { return exportFrame(); },
-    redraw() { if (liveOverlay) drawOverlay(lastTargets); }
+    redraw() { if (liveOverlay) drawOverlay(lastTargets); },
+    // QA snapshot (read-only): counters and the last detection, no capture, no click.
+    debug() {
+      return {
+        running, error: lastError || '', stopReason: stopReason || '',
+        stats: { ...stats }, nextCollectionTime: nextCollectionTime || null,
+        isTabVisible, cal: lastCal,
+        targets: (lastTargets || []).slice(0, 30).map(t => ({ x: Math.round(t.x), y: Math.round(t.y) })),
+      };
+    }
   });
 
   // Autostart only in the frame that owns the game canvas: the manifest injects into
@@ -1073,7 +1053,9 @@
     if (meatConfig && typeof meatConfig === 'object') applyConfig(meatConfig);
     if (!meatAutoStart) return;
     let tries = 0;
-    const go = () => { if (running) return; if (window.__srOwner || !window.__srTurn?.('meat')) setTimeout(go, 5000); else { goToVineyards().catch(() => {}).then(() => { if (!running) start(); }); } };
+    // No camera framing on autostart: the view stays where the user left it. The
+    // collection loop starts in place instead of dragging the map to the vineyards.
+    const go = () => { if (running) return; if (window.__srOwner || !window.__srTurn?.('meat')) setTimeout(go, 5000); else start(); };
     const arm = () => { if (document.querySelector('canvas')) { const delay = 3 * 60000 + Math.random() * 4 * 60000; setTimeout(go, delay); } else if (++tries < 60) setTimeout(arm, 500); };
     arm();
   });
